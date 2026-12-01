@@ -179,6 +179,21 @@ extension GameScene {
         /// go. Buying clearance beyond here means `Layout.openingSpeed`, not this.
         static let jumpHeight: CGFloat = 180 * worldScale
 
+        /// A frame longer than this is a stutter, and a stutter is not allowed
+        /// to end a run.
+        ///
+        /// On a frame this long the obstacle has lurched toward Benny while he
+        /// has not moved, and the pose his hitbox follows has jumped several
+        /// frames ahead of the body wearing it. A contact reported in that
+        /// state is not a collision anyone could have seen or avoided — the
+        /// Hitbox Lab catches it as a clear turning into a hit with better than
+        /// five points of daylight still between the boxes.
+        ///
+        /// 50ms, three frames at 60Hz, and the same figure the hitch log calls
+        /// a long frame. A phone running honestly at 30fps sits at 33ms and is
+        /// never caught by this.
+        static let hitchGrace: TimeInterval = 0.05
+
         /// The most extra ground a slide will hold itself down for, waiting on
         /// something overhead to finish going past.
         ///

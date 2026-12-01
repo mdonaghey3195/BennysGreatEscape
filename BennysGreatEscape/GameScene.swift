@@ -273,6 +273,10 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     private var dice = SpawnDice()
     private var obstacleInterval: TimeInterval = 1.8
     private var lastUpdateTime: TimeInterval = 0
+
+    /// How long the frame being drawn took to arrive. Read by `didBegin` — see
+    /// `Layout.hitchGrace`.
+    private var lastFrameElapsed: TimeInterval = 0
     private var gameSpeed: CGFloat = Layout.openingSpeed
 
     /// The one cliff on screen, if any — there is never more than one, being
@@ -2157,6 +2161,7 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         // Clamped so a stall — backgrounding, a slow first frame — can't advance
         // the spawner by a huge step and dump a wall of obstacles at once.
         let elapsed = currentTime - lastUpdateTime
+        lastFrameElapsed = elapsed
         let delta = min(elapsed, 1.0 / 30)
         // EXPERIMENT: the world moves on the same clock Benny does.
         let motion = min(elapsed, 0.25)
@@ -3110,10 +3115,21 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     // MARK: - Contacts
 
     func didBegin(_ contact: SKPhysicsContact) {
+        let categories = contact.bodyA.categoryBitMask | contact.bodyB.categoryBitMask
+
+        // A stutter does not end a run. Ahead of everything else, the Hitbox
+        // Lab included: this is the game's rule about what counts as hitting
+        // something, so the lab should be measuring a game that already has it
+        // rather than the raw contact underneath. See `Layout.hitchGrace`.
+        if categories == (PhysicsCategory.dog | PhysicsCategory.obstacle),
+           lastFrameElapsed > Layout.hitchGrace {
+            note("contact ignored on a \(Int(lastFrameElapsed * 1000)) ms frame")
+            return
+        }
+
         #if DEBUG
         if let lab = HitboxLab.shared, lab.observe(contact, began: true) { return }
         #endif
-        let categories = contact.bodyA.categoryBitMask | contact.bodyB.categoryBitMask
 
         if categories == (PhysicsCategory.dog | PhysicsCategory.ground) {
             // A body swapped in while he stood on the turf announces the same

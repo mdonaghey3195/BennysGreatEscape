@@ -162,9 +162,14 @@ final class Leaderboard: ObservableObject {
 
         init(_ entry: GKLeaderboard.Entry) {
             let isYou = entry.player == GKLocalPlayer.local
+            // The name as it is, yours included. The "(You)" that marks your
+            // own row is added by the view rather than baked in here: the
+            // column is one line and truncates at the tail, so a marker on the
+            // end of the string is the first thing a long nickname loses —
+            // on the one row where it matters.
             self.init(
                 rank: entry.rank,
-                name: isYou ? "You" : entry.player.displayName,
+                name: entry.player.displayName,
                 score: entry.formattedScore,
                 isYou: isYou
             )
