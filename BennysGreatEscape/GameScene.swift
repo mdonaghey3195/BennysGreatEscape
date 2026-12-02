@@ -43,6 +43,25 @@ enum Probe {
     }
 }
 
+/// An obstacle's collision shape, in its own node's coordinates.
+///
+/// Kept beside the physics body because the body cannot be asked what shape it
+/// is, and `physicsWorld.enumerateBodies(in:)` answers with Box2D's broadphase
+/// box, which is deliberately fattened — by about 15pt here — and so calls
+/// things touching that are a clear six points apart.
+enum ObstacleSolid {
+    case box(CGRect)
+    case disc(centre: CGPoint, radius: CGFloat)
+}
+
+extension SKNode {
+    private static var solidKey: UInt8 = 0
+    var solid: ObstacleSolid? {
+        get { objc_getAssociatedObject(self, &Self.solidKey) as? ObstacleSolid }
+        set { objc_setAssociatedObject(self, &Self.solidKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+    }
+}
+
 final class GameScene: SKScene, SKPhysicsContactDelegate {
 
     // Nodes
@@ -274,8 +293,8 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     private var obstacleInterval: TimeInterval = 1.8
     private var lastUpdateTime: TimeInterval = 0
 
-    /// How long the frame being drawn took to arrive. Read by `didBegin` — see
-    /// `Layout.hitchGrace`.
+    /// How long the frame being drawn took to arrive. Reported by the hitch
+    /// log; nothing decides anything by it.
     private var lastFrameElapsed: TimeInterval = 0
     private var gameSpeed: CGFloat = Layout.openingSpeed
 
@@ -1714,15 +1733,17 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
             let x = size.width * piece.offsetXFraction
             switch piece.solid {
             case let .box(width, height, base):
-                body = SKPhysicsBody(
-                    rectangleOf: CGSize(width: size.width * width, height: size.height * height),
-                    center: CGPoint(x: x, y: size.height * (base + height / 2) - piece.sink)
-                )
+                let shape = CGSize(width: size.width * width, height: size.height * height)
+                let centre = CGPoint(x: x, y: size.height * (base + height / 2) - piece.sink)
+                body = SKPhysicsBody(rectangleOf: shape, center: centre)
+                node.solid = .box(CGRect(x: centre.x - shape.width / 2,
+                                         y: centre.y - shape.height / 2,
+                                         width: shape.width, height: shape.height))
             case let .disc(radius, centre):
-                body = SKPhysicsBody(
-                    circleOfRadius: size.height * radius,
-                    center: CGPoint(x: x, y: size.height * centre - piece.sink)
-                )
+                let r = size.height * radius
+                let middle = CGPoint(x: x, y: size.height * centre - piece.sink)
+                body = SKPhysicsBody(circleOfRadius: r, center: middle)
+                node.solid = .disc(centre: middle, radius: r)
             }
         } else {
             // Missing art. A plain block keeps the game playable and obvious
@@ -3114,16 +3135,103 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
 
     // MARK: - Contacts
 
+    /// Whichever side of a contact is the obstacle.
+    private func obstacleBody(in contact: SKPhysicsContact) -> SKPhysicsBody? {
+        if contact.bodyA.categoryBitMask & PhysicsCategory.obstacle != 0 { return contact.bodyA }
+        if contact.bodyB.categoryBitMask & PhysicsCategory.obstacle != 0 { return contact.bodyB }
+        return nil
+    }
+
+    /// Benny's solid, in scene coordinates — built the way `makeDogPhysics`
+    /// builds the body itself, from the same two pieces of state that chose it.
+    private var dogSolidRect: CGRect {
+        let size = Layout.dogSize
+        let give = DogArt.forgivenessFraction
+        let ducked = isSliding
+        let lift = dogBodyLift
+        let width = size.width
+            * ((ducked ? DogArt.slideWidthFraction : DogArt.bodyWidthFraction) - give)
+        let height = size.height
+            * ((ducked ? DogArt.slideHeightFraction : DogArt.bodyHeightFraction) - lift)
+        let cx = dog.position.x
+            + size.width * ((ducked ? DogArt.slideOffsetXFraction : DogArt.bodyOffsetXFraction) - give / 2)
+        let cy = dog.position.y + (height - size.height) / 2 + size.height * lift
+        return CGRect(x: cx - width / 2, y: cy - height / 2, width: width, height: height)
+    }
+
+    /// Whether `other` is genuinely under Benny's solid right now.
+    ///
+    /// A contact can be reported when the two are not touching at all. The way
+    /// in is a long frame: the world is stepped in `update` and Benny in the
+    /// physics step after it, and the jump arc swaps the box his pose wears in
+    /// between — so a frame that runs long can report a contact with better
+    /// than five points of daylight still between the boxes. The Hitbox Lab
+    /// measures exactly that, and a player hit by it sees Benny stop in clear
+    /// air short of the obstacle.
+    ///
+    /// Asked of the physics world rather than of the obstacle's own numbers:
+    /// the same bodies that decide a collision decide this, and nothing has to
+    /// be recorded on the node. The test is deliberately one-sided — it can
+    /// only ever reject a contact whose boxes verifiably do not meet, so it can
+    /// never invent a death. It replaced a guard that ignored any contact on a
+    /// frame longer than 50ms, which on a device running honestly at 15fps
+    /// would have made Benny immortal.
+    private func dogSolidTouches(_ other: SKPhysicsBody) -> Bool {
+        // Only an obstacle built by `makeObstacle` carries its solid. Anything
+        // else — the placeholder block, a shape the lab stood up by hand — is
+        // taken at the physics engine's word.
+        guard let node = other.node, let solid = node.solid else { return true }
+        let box = dogSolidRect
+        switch solid {
+        case let .box(rect):
+            let there = rect.offsetBy(dx: node.position.x, dy: node.position.y)
+            return box.intersects(there)
+        case let .disc(centre, radius):
+            let cx = centre.x + node.position.x
+            let cy = centre.y + node.position.y
+            // The closest point of Benny's box to the circle's middle.
+            let nx = min(max(cx, box.minX), box.maxX)
+            let ny = min(max(cy, box.minY), box.maxY)
+            let dx = cx - nx, dy = cy - ny
+            return dx * dx + dy * dy <= radius * radius
+        }
+    }
+
+    /// An obstacle contact reported this step, waiting to be judged once the
+    /// nodes have caught up with the bodies — see `didBegin`.
+    private var pendingObstacle: SKPhysicsBody?
+
+    override func didSimulatePhysics() {
+        guard let other = pendingObstacle else { return }
+        pendingObstacle = nil
+        guard !isGameOver else { return }
+        guard dogSolidTouches(other) else {
+            note("contact ignored: the boxes are not overlapping")
+            return
+        }
+        #if DEBUG
+        if let lab = HitboxLab.shared, lab.observeObstacleHit() { return }
+        #endif
+        #if DEBUG
+        note("crash into \((other.node?.userData?["labPiece"] as? String) ?? "obstacle")")
+        #endif
+        endGame()
+    }
+
     func didBegin(_ contact: SKPhysicsContact) {
         let categories = contact.bodyA.categoryBitMask | contact.bodyB.categoryBitMask
 
-        // A stutter does not end a run. Ahead of everything else, the Hitbox
-        // Lab included: this is the game's rule about what counts as hitting
-        // something, so the lab should be measuring a game that already has it
-        // rather than the raw contact underneath. See `Layout.hitchGrace`.
-        if categories == (PhysicsCategory.dog | PhysicsCategory.obstacle),
-           lastFrameElapsed > Layout.hitchGrace {
-            note("contact ignored on a \(Int(lastFrameElapsed * 1000)) ms frame")
+        // Hitting an obstacle is settled in `didSimulatePhysics`, not here.
+        //
+        // Inside a contact callback the scene is mid-step: the bodies have
+        // moved but the nodes have not been written back yet, so `dog.position`
+        // is still last frame's. Benny climbs about 7pt a frame, so a box built
+        // from it sits a frame low — far enough to overlap an obstacle he has
+        // in fact already cleared, which is the very thing the check exists to
+        // catch. One line later, in `didSimulatePhysics`, the nodes agree with
+        // the bodies and the same question gets the right answer.
+        if categories == (PhysicsCategory.dog | PhysicsCategory.obstacle) {
+            pendingObstacle = obstacleBody(in: contact)
             return
         }
 
@@ -3181,13 +3289,6 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
             }
         }
 
-        if categories == (PhysicsCategory.dog | PhysicsCategory.obstacle) {
-            #if DEBUG
-            let hit = [contact.bodyA.node, contact.bodyB.node].compactMap { $0 }.first { $0.name == "obstacle" }
-            note("crash into \((hit?.userData?["labPiece"] as? String) ?? "obstacle")")
-            #endif
-            endGame()
-        }
     }
 
     func didEnd(_ contact: SKPhysicsContact) {
@@ -3240,7 +3341,16 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         // one thing in it still moving reads as the game having lost track.
         childNode(withName: "flier")?.isPaused = true
         // Otherwise he keeps galloping on the spot in the frozen scene.
-        dog.childNode(withName: "body")?.isPaused = true
+        //
+        // The gait is *removed* rather than the node paused. Pausing the node
+        // stops every action on it, including the crash squash that `crashed`
+        // below adds a few lines later — so the squash was being created on a
+        // node that could never advance it, and Benny stopped dead mid-stride
+        // with no reaction at all. A marginal hit then reads as the game simply
+        // halting rather than as Benny hitting something.
+        dog.childNode(withName: "body")?.removeAction(forKey: "gait")
+        // A crash mid-slide would otherwise keep kicking up dust forever.
+        dog.removeAction(forKey: "slideDust")
         // Paused as well as stopped: removing the actions holds the obstacle
         // still, but the swingset's swings carry actions of their own and would
         // otherwise keep rocking in the frozen scene, exactly as Benny would
@@ -3489,6 +3599,17 @@ extension GameScene {
         return named.first { $0.1.texture === piece.texture }?.0 ?? "?"
     }
     func labTapToRetry() { restart() }
+
+    /// How far Benny's drawing is stretched right now; 1 when he is untouched.
+    ///
+    /// Exists for one assertion: that the crash squash plays at all. It was
+    /// being started on a node `endGame` had just paused, so it never
+    /// advanced — Benny stopped dead mid-stride with no reaction, and a
+    /// marginal hit read as the game halting rather than as him hitting
+    /// something.
+    var labDogBodyScale: CGFloat {
+        (dog.childNode(withName: "body") as? SKSpriteNode)?.xScale ?? 1
+    }
 
     // MARK: Autoplay
 
