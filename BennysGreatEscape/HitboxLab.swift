@@ -140,6 +140,9 @@ struct LabResult: Codable {
     var samples: [LabSample] = []
     var shots: [String] = []
     var note: String?
+    /// Benny's horizontal scale a few frames after a real crash — see
+    /// `GameScene.labDogBodyScale`. Nil when the case never crashed for real.
+    var squashAfterCrash: Double?
 }
 
 struct LabCaseRecord: Codable {
@@ -161,6 +164,7 @@ struct LabCaseRecord: Codable {
     var shots: [String]
     var notes: [String]
     var trace: [LabSample]?
+    var squashAfterCrash: Double?
 }
 
 struct LabSweepRecord: Codable {
@@ -388,6 +392,14 @@ final class HitboxLab {
             return intercepting
         }
         return false
+    }
+
+    /// An obstacle contact the game has judged real — see
+    /// `GameScene.didSimulatePhysics`, which asks only once the boxes can be
+    /// compared honestly. Returns whether the lab is standing in for the crash.
+    func observeObstacleHit() -> Bool {
+        pendingHit = true
+        return intercepting
     }
 
     // MARK: Whole courses, at volume
@@ -681,7 +693,8 @@ final class HitboxLab {
             hitFrame: first.hitFrame, hitPose: first.hitPose, minSep: first.minSep,
             minSepPose: first.minSepPose, landingFrame: first.landingFrame, apexes: first.apexes,
             groundEvents: first.groundEvents, shots: shots, notes: notes,
-            trace: keepTrace ? first.samples : nil
+            trace: keepTrace ? first.samples : nil,
+            squashAfterCrash: first.squashAfterCrash
         ), to: "results.jsonl")
     }
 
@@ -988,6 +1001,12 @@ final class HitboxLab {
             scene.labJump()
             var waitedCrash = 0
             while !scene.labGameOver, waitedCrash < frames(200) { await nextFrame(); waitedCrash += 1 }
+            // Three frames into the crash, where the squash is near its widest:
+            // `endGame` takes him to 1.35 over 0.08s and back over 0.16s.
+            if scene.labGameOver {
+                for _ in 0..<frames(3) { await nextFrame() }
+                result.squashAfterCrash = Double(scene.labDogBodyScale)
+            }
             result.note = scene.labGameOver ? "crashed at +\(waitedCrash), retried" : "did not crash"
             for _ in 0..<frames(20) { await nextFrame() }
             scene.labTapToRetry()

@@ -268,12 +268,25 @@ struct LeaderboardView: View {
                 .minimumScaleFactor(0.6)
                 .frame(width: 54, alignment: .center)
 
-            Text(standing.name)
-                .font(.system(size: 15.5, weight: isYou ? .black : .semibold, design: .rounded))
-                .foregroundStyle(GameStyle.ink)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            // The name, and on your own row a marker after it. Two views
+            // rather than one string so that the marker cannot be truncated
+            // away: the name gives up characters, "(You)" keeps its place.
+            HStack(spacing: 6) {
+                Text(standing.name)
+                    .font(.system(size: 15.5, weight: isYou ? .black : .semibold, design: .rounded))
+                    .foregroundStyle(GameStyle.ink)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                if isYou {
+                    Text("(You)")
+                        .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(GameStyle.ink.opacity(0.65))
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             Text(standing.score)
                 .font(.system(size: 16, weight: .black, design: .rounded))
@@ -307,14 +320,14 @@ struct LeaderboardView: View {
         .init(rank: 1, name: "RabbitChaser", score: "412", isYou: false),
         .init(rank: 2, name: "Milo", score: "388", isYou: false),
         .init(rank: 3, name: "a-very-long-game-center-nickname", score: "377", isYou: false),
-        .init(rank: 4, name: "You", score: "351", isYou: true),
+        .init(rank: 4, name: "BennysPal", score: "351", isYou: true),
         .init(rank: 5, name: "Poppy", score: "244", isYou: false),
     ]))
 }
 
 #Preview("Ranked below the hundred") {
     LeaderboardView(bestScore: 17, phase: .loaded(
-        you: .init(rank: 4213, name: "You", score: "17", isYou: true),
+        you: .init(rank: 4213, name: "a-very-long-game-center-nickname", score: "17", isYou: true),
         standings: [
             .init(rank: 1, name: "RabbitChaser", score: "412", isYou: false),
             .init(rank: 2, name: "Milo", score: "388", isYou: false),
