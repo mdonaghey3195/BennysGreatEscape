@@ -41,6 +41,24 @@ extension GameScene {
     enum Layout {
         static let sceneSize = CGSize(width: 800, height: 500)
 
+        /// How far each tiled strip of painting reaches past the next one's origin.
+        ///
+        /// A repeat is 1108.6 units wide against an 800-unit scene, which lands on
+        /// no whole number of pixels on any device. Two strips laid exactly end to
+        /// end therefore share a pixel at the join, and the renderer antialiases
+        /// each one's edge into it separately: a quarter of that pixel is covered
+        /// by neither, and `Palette.field` — a dark brown, sampled from the dirt —
+        /// shows through as a black hairline. It reads as a bar flickering its way
+        /// right to left across the sky and the turf, because the leak is worst
+        /// when the join falls on a pixel's centre and vanishes when it falls on
+        /// its edge, and the join walks across pixels as the world scrolls.
+        ///
+        /// So each strip is drawn a unit wider than its stride and the next one
+        /// covers the overlap. A unit is at least a pixel and a half on the
+        /// narrowest screen the game runs on, and the 0.09% of stretch it puts in
+        /// the painting is both invisible and hidden under the neighbour.
+        static let seamOverlap: CGFloat = 1
+
         /// How much of the world every length below is drawn at, against the
         /// portrait numbers this was all tuned as.
         ///
@@ -163,21 +181,46 @@ extension GameScene {
         /// been, so a run still accelerates over its first 40 obstacles.
         static let topSpeed: CGFloat = 440 * speedScale
 
-        /// Apex of a jump above `groundTop`. Obstacles top out around 78, so this is
-        /// forgiving without feeling floaty.
+        /// Apex of a jump above `groundTop`. The tallest obstacle tops out around
+        /// 94 (the stump, sized for the fastest tier), so this clears everything
+        /// without feeling floaty.
         ///
         /// Height isn't the binding constraint, though — width is. A jump lasts a
-        /// fixed time, so at the opening scroll speed it covers only ~231pt, and an
-        /// obstacle's box plus Benny's own has to fit inside the stretch of that arc
-        /// spent above it. That is what caps the obstacle sizes in `ObstacleArt`.
+        /// fixed time, so at the opening scroll speed it covers only ~220pt, and an
+        /// obstacle plus Benny himself has to fit inside the stretch of that arc
+        /// spent above it. That, with `ObstacleArt.clearance`, is what sizes the
+        /// obstacles in `ObstacleArt`: lower the jump and they come out smaller for
+        /// the same window, raise it and they come out bigger.
         ///
         /// Which is why this rises with `dogWidth`: a wider dog spends more of that
         /// stretch on himself, and left alone a full-height log goes from clearable
         /// to impossible. Every 25% on Benny has cost about 25pt here. It drags the
         /// spawn interval floor in `update` up with it, which the airtime has to
-        /// stay under — and with the floor where it is, this is as high as it can
-        /// go. Buying clearance beyond here means `Layout.openingSpeed`, not this.
-        static let jumpHeight: CGFloat = 180 * worldScale
+        /// stay under — and with the floor where it is, 180 is as high as it can
+        /// go. Buying clearance beyond that means `Layout.openingSpeed`, not this.
+        ///
+        /// 162 since Dec 2026, a tenth under that. Once hits were judged by the
+        /// drawings, holding the window under a 180 jump took props as much as 30%
+        /// taller than they had been, and they read as out of scale beside Benny,
+        /// the bench and the swing set. At 162 the window the game had been played
+        /// at (`ObstacleArt.clearance`) keeps every prop within 6% under to 13% over
+        /// its old size.
+        static let jumpHeight: CGFloat = 162 * worldScale
+
+        /// How far each jump pose runs behind the arc. The poses are timed off
+        /// the airtime (`GameScene.jumpArc`), but SpriteKit counts a new action's
+        /// time from the frame after it is added, so each one shows up two frames
+        /// after its share of the flight begins — measured from a recording on a
+        /// phone. It matters because the pose on screen is the outline a hit is
+        /// judged by, and so the one `clearanceWindow` sizes obstacles against.
+        static let poseLag: TimeInterval = 2.0 / 60
+
+        /// The step Box2D flies the jump in, at the 60 Hz the game asks for. It
+        /// moves a body by its new velocity rather than its old one, so every
+        /// frame of a jump ends g·dt·t/2 under the parabola and he comes down a
+        /// frame before `airtime` — most of a frame of travel at the far edge of
+        /// a jump's window, where his hind paws come down over the obstacle.
+        static let physicsStep: TimeInterval = 1.0 / 60
 
         /// The most extra ground a slide will hold itself down for, waiting on
         /// something overhead to finish going past.
@@ -219,7 +262,7 @@ extension GameScene {
         /// How much heavier than usual Benny falls once he has committed to a
         /// dive, as a multiple of the world's gravity.
         ///
-        /// Four. From the apex that is about 0.18s to the turf, against 0.46s
+        /// Four. From the apex that is about 0.17s to the turf, against 0.44s
         /// for letting go — so the dive is still two and a half times quicker
         /// than falling, and arrives harder than a jump ever does. The
         /// difference is that it is now a fall, with a fall's gathering speed,

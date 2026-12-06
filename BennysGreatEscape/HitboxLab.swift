@@ -5,7 +5,10 @@
 //  DEBUG-only test harness for comparing hitboxes between builds. Stages one
 //  obstacle at an exact lead distance, fires the game's own jump or slide,
 //  measures Benny's real physics box every frame by probing the physics world,
-//  and saves annotated screenshots of the decisive frame.
+//  measures the separation the game judges hits by (`GameScene.labHitOutline`
+//  against the jump props' outlines, `labHitBox` against the duck pieces'
+//  boxes), and saves annotated screenshots of the decisive frame: physics box
+//  in cyan, what Benny is judged by in yellow, solids in magenta.
 //
 //  Launch arguments:
 //    -HitboxLab cases|sweep|all   run the lab instead of the game
@@ -19,8 +22,11 @@
 //                                 ~/Development/BGE-lab-results/<build>)
 //    -ShowPhysics                 draw SpriteKit's physics outlines
 //
-//  Branch-agnostic on purpose: nothing here reads the hitbox's parameters, so
-//  the same file runs unchanged on master and on feature/hitbox-improvements.
+//  Nothing here reads the hitbox's parameters: the boxes are probed, and the hit
+//  outline comes from `GameScene.labHitOutline`, `labHitBox` and
+//  `Piece.outlinePoints`, the same functions the game itself uses. On a branch
+//  from before the fitted outlines (feature/fitted-hitboxes), use that branch's
+//  copy of this file.
 //
 
 #if DEBUG
@@ -151,6 +157,9 @@ struct LabCaseRecord: Codable {
     var piece: String
     var speed: Double
     var height: Double?
+    /// The length it was drawn at, which a faster tier may draw longer than
+    /// its own aspect (`ObstacleArt.heightShare`).
+    var width: Double?
     var d: Double
     var outcome: String
     var runs: [String]
@@ -174,6 +183,7 @@ struct LabSweepRecord: Codable {
     var action: String
     var speed: Double
     var height: Double
+    var width: Double?
     var d: Double
     var outcome: String
     var minSep: Double?
@@ -184,13 +194,23 @@ struct LabSweepRecord: Codable {
 
 /// The solid of an obstacle, in scene coordinates.
 enum LabShape {
+    /// A plain box: a duck piece's, which the game holds Benny's box to
+    /// rather than his drawing (`GameScene.obstacleUnderDog`).
     case rect(CGRect)
     case disc(CGPoint, CGFloat)
+    /// The fitted outline the game judges hits against (`HitShapes`).
+    case polygon([CGPoint])
+
+    var isPlainBox: Bool {
+        if case .rect = self { return true }
+        return false
+    }
 
     var maxX: CGFloat {
         switch self {
         case .rect(let r): r.maxX
         case .disc(let c, let r): c.x + r
+        case .polygon(let p): p.map(\.x).max() ?? 0
         }
     }
 
@@ -198,24 +218,17 @@ enum LabShape {
         switch self {
         case .rect(let r): r.maxY
         case .disc(let c, let r): c.y + r
+        case .polygon(let p): p.map(\.y).max() ?? 0
         }
     }
 
     /// Positive: clear by that much. Negative: overlapping by that much.
-    func separation(from box: CGRect) -> CGFloat {
+    /// Measured with `HitTest`, the same geometry the game decides hits with.
+    func separation(from outline: [CGPoint]) -> CGFloat {
         switch self {
-        case .rect(let o):
-            let sx = max(o.minX - box.maxX, box.minX - o.maxX)
-            let sy = max(o.minY - box.maxY, box.minY - o.maxY)
-            if sx > 0 && sy > 0 { return hypot(sx, sy) }
-            return max(sx, sy)
-        case .disc(let c, let r):
-            if box.contains(c) {
-                return -r - min(c.x - box.minX, box.maxX - c.x, c.y - box.minY, box.maxY - c.y)
-            }
-            let qx = min(max(c.x, box.minX), box.maxX)
-            let qy = min(max(c.y, box.minY), box.maxY)
-            return hypot(c.x - qx, c.y - qy) - r
+        case .rect(let o): HitTest.separation(outline, HitTest.corners(of: o))
+        case .disc(let c, let r): HitTest.separation(outline, disc: c, radius: r)
+        case .polygon(let p): HitTest.separation(outline, p)
         }
     }
 
@@ -225,6 +238,11 @@ enum LabShape {
         case .rect(let o):
             return CGPoint(x: (max(box.minX, o.minX) + min(box.maxX, o.maxX)) / 2,
                            y: (max(box.minY, o.minY) + min(box.maxY, o.maxY)) / 2)
+        case .polygon(let p):
+            let xs = p.map(\.x), ys = p.map(\.y)
+            let o = CGRect(x: xs.min() ?? 0, y: ys.min() ?? 0,
+                           width: (xs.max() ?? 0) - (xs.min() ?? 0), height: (ys.max() ?? 0) - (ys.min() ?? 0))
+            return LabShape.rect(o).focus(with: box)
         case .disc(let c, let r):
             let qx = min(max(c.x, box.minX), box.maxX)
             let qy = min(max(c.y, box.minY), box.maxY)
@@ -234,12 +252,14 @@ enum LabShape {
         }
     }
 
-    static func of(_ piece: GameScene.ObstacleArt.Piece, height: CGFloat, at position: CGPoint) -> LabShape {
-        let size = piece.size(height: height)
+    static func of(_ piece: GameScene.ObstacleArt.Piece, size: CGSize, at position: CGPoint) -> LabShape {
         let x = position.x + size.width * piece.offsetXFraction
         guard piece.texture != nil else {
             return .rect(CGRect(x: position.x - size.width / 2, y: position.y,
                                 width: size.width, height: size.height))
+        }
+        if let outline = piece.outlinePoints(size: size) {
+            return .polygon(HitTest.moved(outline, by: position))
         }
         switch piece.solid {
         case let .box(w, h, base):
@@ -685,11 +705,14 @@ final class HitboxLab {
             }
         }
 
-        let height = c.piece.piece.map { piece in c.tier.map { scene.labHeight(piece, tier: $0) } ?? piece.heightRange.lowerBound }
+        let size = c.piece.piece.map { piece in
+            c.tier.map { scene.labSize(piece, tier: $0) } ?? piece.size(height: piece.heightRange.lowerBound)
+        }
         let keepTrace = true
         append(LabCaseRecord(
             id: c.id, build: build, piece: c.piece.rawValue, speed: Double(c.speed),
-            height: height.map(Double.init), d: Double(d), outcome: outcome, runs: outcomes,
+            height: size.map { Double($0.height) }, width: size.map { Double($0.width) },
+            d: Double(d), outcome: outcome, runs: outcomes,
             hitFrame: first.hitFrame, hitPose: first.hitPose, minSep: first.minSep,
             minSepPose: first.minSepPose, landingFrame: first.landingFrame, apexes: first.apexes,
             groundEvents: first.groundEvents, shots: shots, notes: notes,
@@ -914,10 +937,15 @@ final class HitboxLab {
             targets.append(SweepTarget(id: "\(piece.rawValue)/hurdle", piece: piece, speed: top, tier: nil,
                                        action: .jump, range: 140...240, step: 2))
         }
+        // Out to 600: a slide now holds itself down while something is still
+        // overhead, which put its early edge near 450 (Dec 2026), past the old
+        // 280, so the sweep stopped finding it. There is no late edge to find:
+        // a slide fired on the trial's first frame is down before anything is
+        // judged, wherever the piece stands.
         for piece in [LabPiece.bench, .swingset] {
             targets.append(SweepTarget(id: "\(piece.rawValue)/slide", piece: piece,
                                        speed: GameScene.Layout.openingSpeed, tier: nil,
-                                       action: .slide, range: 60...280, step: 4))
+                                       action: .slide, range: 60...600, step: 8))
         }
         return targets
     }
@@ -934,14 +962,16 @@ final class HitboxLab {
             c.tier = t.tier
             c.inputs = t.action == .none ? [] : [.at(0, t.action)]
             c.maxFrames = 200
-            let height = t.tier.map { scene.labHeight(t.piece.piece!, tier: $0) } ?? t.piece.piece!.heightRange.lowerBound
+            let piece = t.piece.piece!
+            let size = t.tier.map { scene.labSize(piece, tier: $0) } ?? piece.size(height: piece.heightRange.lowerBound)
 
             var results: [CGFloat: String] = [:]
             func record(_ d: CGFloat) async -> String {
                 let r = await trial(c, d: d, stopAt: nil, captureHit: nil)
                 append(LabSweepRecord(
                     target: t.id, build: build, piece: t.piece.rawValue, action: t.action.rawValue,
-                    speed: Double(t.speed), height: Double(height), d: Double(d), outcome: r.outcome,
+                    speed: Double(t.speed), height: Double(size.height), width: Double(size.width),
+                    d: Double(d), outcome: r.outcome,
                     minSep: r.minSep, minSepPose: r.minSepPose, hitFrame: r.hitFrame, hitPose: r.hitPose
                 ), to: "sweep.jsonl")
                 return r.outcome
@@ -996,8 +1026,8 @@ final class HitboxLab {
         if c.crashThenRetry {
             intercepting = false
             let crashPiece = GameScene.ObstacleArt.log
-            let crashHeight = scene.labHeight(crashPiece, tier: GameScene.Layout.openingSpeed)
-            _ = scene.labPlace(crashPiece, height: crashHeight, centreX: GameScene.Layout.dogX + d)
+            let crashSize = scene.labSize(crashPiece, tier: GameScene.Layout.openingSpeed)
+            _ = scene.labPlace(crashPiece, size: crashSize, centreX: GameScene.Layout.dogX + d)
             scene.labJump()
             var waitedCrash = 0
             while !scene.labGameOver, waitedCrash < frames(200) { await nextFrame(); waitedCrash += 1 }
@@ -1026,19 +1056,19 @@ final class HitboxLab {
         // Trigger.
         let groundLine = GameScene.Layout.dogGroundLine
         let dogX = GameScene.Layout.dogX
-        var obstacles: [(node: SKNode, piece: GameScene.ObstacleArt.Piece, height: CGFloat)] = []
+        var obstacles: [(node: SKNode, piece: GameScene.ObstacleArt.Piece, size: CGSize)] = []
         var cliffGap: CGFloat?
         if c.piece == .cliff {
             cliffGap = scene.labPlaceCliff(centreX: dogX + d)
         } else if let piece = c.piece.piece {
-            let h = c.tier.map { scene.labHeight(piece, tier: $0) } ?? piece.heightRange.lowerBound
-            let node = scene.labPlace(piece, height: h, centreX: dogX + d)
-            obstacles.append((node, piece, h))
+            let size = c.tier.map { scene.labSize(piece, tier: $0) } ?? piece.size(height: piece.heightRange.lowerBound)
+            let node = scene.labPlace(piece, size: size, centreX: dogX + d)
+            obstacles.append((node, piece, size))
             if let followerKind = c.follower, let fp = followerKind.piece {
-                let fh = scene.labHeight(fp, tier: c.speed)
-                let gap = scene.labPairSeparation(lead: piece, leadHeight: h, follower: fp, followerHeight: fh)
-                let f = scene.labPlace(fp, height: fh, centreX: dogX + d + gap)
-                obstacles.append((f, fp, fh))
+                let fs = scene.labSize(fp, tier: c.speed)
+                let gap = scene.labPairSeparation(lead: piece, leadSize: size, follower: fp, followerSize: fs)
+                let f = scene.labPlace(fp, size: fs, centreX: dogX + d + gap)
+                obstacles.append((f, fp, fs))
             }
         }
         if let cliffGap { result.note = "cliff gap \(String(format: "%.1f", cliffGap))" }
@@ -1091,8 +1121,12 @@ final class HitboxLab {
         func measure(frame: Int) -> (LabSample, CGRect?, [LabShape]) {
             let paw = scene.labPawY
             let box = scene.labProbeBox()
-            let shapes = obstacles.map { LabShape.of($0.piece, height: $0.height, at: $0.node.position) }
-            let sep = box.flatMap { b in shapes.map { $0.separation(from: b) }.min() }
+            let shapes = obstacles.map { LabShape.of($0.piece, size: $0.size, at: $0.node.position) }
+            // Against what the game judges hits with — on a jump prop Benny's
+            // fitted pose outline in the air and his box otherwise, on a duck
+            // piece his box — not the physics box.
+            let outline = scene.labHitOutline, hitBox = scene.labHitBox
+            let sep = shapes.map { $0.separation(from: $0.isPlainBox ? hitBox : outline) }.min()
             let sample = LabSample(
                 frame: frame, pose: scene.labPose, paw: Double(paw - groundLine),
                 box: box.map { LabBox(floor: Double($0.minY - paw), top: Double($0.maxY - paw),
@@ -1222,6 +1256,18 @@ final class HitboxLab {
             node.fillColor = cyan.withAlphaComponent(0.12)
             layer.addChild(node)
         }
+        let yellow = SKColor(red: 1, green: 0.85, blue: 0, alpha: 1)
+        let outline = shapes.contains(where: \.isPlainBox) ? scene.labHitBox : scene.labHitOutline
+        if outline.count >= 3 {
+            let path = CGMutablePath()
+            path.addLines(between: outline)
+            path.closeSubpath()
+            let node = SKShapeNode(path: path)
+            node.strokeColor = yellow
+            node.lineWidth = 1.5
+            node.fillColor = yellow.withAlphaComponent(0.12)
+            layer.addChild(node)
+        }
         for shape in shapes {
             let node: SKShapeNode
             switch shape {
@@ -1229,6 +1275,11 @@ final class HitboxLab {
             case .disc(let c, let r):
                 node = SKShapeNode(circleOfRadius: r)
                 node.position = c
+            case .polygon(let p):
+                let path = CGMutablePath()
+                path.addLines(between: p)
+                path.closeSubpath()
+                node = SKShapeNode(path: path)
             }
             node.strokeColor = magenta
             node.lineWidth = 1.5
@@ -1269,7 +1320,7 @@ final class HitboxLab {
             files.append(file)
         }
         let focus: CGPoint
-        if let box, let nearest = shapes.min(by: { $0.separation(from: box) < $1.separation(from: box) }) {
+        if let box, let nearest = shapes.min(by: { $0.separation(from: outline) < $1.separation(from: outline) }) {
             focus = nearest.focus(with: box)
         } else if let box {
             focus = CGPoint(x: box.midX, y: box.minY)
@@ -1366,13 +1417,14 @@ extension HitboxLab {
         }
 
         // D — duck obstacles.
-        let duckPieces: [(LabPiece, String, String, CGFloat, CGFloat, CGFloat)] = [
-            // piece, name, plan target, slide window low, high, hurdle d
-            (.bench, "BENCH", "bench", 120.0, 202.8, 184.5),
-            (.occupiedBench, "OCC", "bench", 120.0, 202.8, 184.5),
-            (.swingset, "SWING", "swingset", 110.5, 213.2, 195.0),
+        let duckPieces: [(LabPiece, String, String, CGFloat, CGFloat, CGFloat, CGFloat)] = [
+            // piece, name, plan target, slide window low, high, hurdle d,
+            // d for a jump out from under it
+            (.bench, "BENCH", "bench", 120.0, 202.8, 184.5, 134.0),
+            (.occupiedBench, "OCC", "bench", 120.0, 202.8, 184.5, 134.0),
+            (.swingset, "SWING", "swingset", 110.5, 213.2, 195.0, 139.12),
         ]
-        for (piece, name, target, low, high, hurdle) in duckPieces {
+        for (piece, name, target, low, high, hurdle, under) in duckPieces {
             func make(_ suffix: String, _ d: LabDistance, _ inputs: [LabInput], plan: String = "slide") -> LabCase {
                 var c = LabCase(id: "D-\(name)-\(suffix)")
                 c.piece = piece
@@ -1389,7 +1441,14 @@ extension HitboxLab {
             cases.append(make("5-SL-EARLY-M", .plan("earlyMiss", high - 0.5), [.at(0, .slide)]))
             cases.append(make("6-SL-EARLY-H", .plan("earlyHit", high + 0.5), [.at(0, .slide)]))
             cases.append(make("7-JUMP-IN", .fixed(170), [.at(0, .jump)]))
-            cases.append(make("8-SL-JUMP", .plan("centre", (low + high) / 2), [.at(0, .slide), .at(10, .jump)]))
+            // A jump ten frames into a slide, with the seat's front edge just
+            // over him, must hit it. Fixed rather than at the slide window's
+            // centre: a slide holds itself down until the seat has gone past, so
+            // that window has no late edge and its centre only says where the
+            // sweep began — 222.75 since the sweep was widened, by which lead the
+            // jump comes long before the seat and he lands on it instead. These
+            // are the centres it had before (Nov 2026).
+            cases.append(make("8-SL-JUMP", .fixed(under), [.at(0, .slide), .at(10, .jump)]))
             var top = make("9-HURDLE-TOP", .plan("d", hurdle), [.at(0, .jump)], plan: "hurdle")
             top.speed = GameScene.Layout.topSpeed
             cases.append(top)
@@ -1531,12 +1590,18 @@ extension HitboxLab {
             cases.append(c)
         }
 
+        // Jumped 5pt (20ms) before the latest jump that clears the log, not at
+        // the window's centre: the log is sized to the drawing now, and from a
+        // centre-timed jump it is behind him only about 105ms before he lands.
+        // A down-swipe that close to the landing is a slide saved for it
+        // (`Layout.slideBuffer`), not a dive. From here it is behind him about
+        // 175ms out, so the swipe is a dive and comes down early.
         var pastLog = LabCase(id: "L-13-DIVE-PAST-LOG")
         let logEdges = predicted[.log]!
         pastLog.piece = .log
         pastLog.tier = opening
         pastLog.target = "log@\(openTier)"
-        pastLog.d = .plan("centre", (logEdges.late + logEdges.earlyBefore) / 2)
+        pastLog.d = .planOffset("lateMiss", logEdges.late + 0.5, 5)
         pastLog.inputs = [.at(0, .jump), .whenCleared(0, .swipeDown)]
         pastLog.freeze = .landing([0])
         cases.append(pastLog)

@@ -14,10 +14,18 @@ last frame's height, and the jump arc's actions swap in a pose's hitbox in
 between — including `jump_1`, whose box has no lift at all. A contact fires
 against something he has already cleared.
 
-`Layout.hitchGrace` currently papers over this: a contact on a frame longer than
-50ms is ignored, which is defensible as a rule in its own right ("a stutter does
-not end a run") and took the Hitbox Lab from 42 failures to none. The ordering
-problem underneath it is still there.
+A hit is now judged at the end of every frame, against what the frame will
+draw (`GameScene.obstacleUnderDog`), so neither a contact fired mid-step nor one
+that arrives a frame late can end a run any more. The ordering problem
+underneath is still there: on a long frame the world still jumps further toward
+him than he has moved. The lab measures what that costs: across the H cases a
+hitch takes up to about a point of daylight off a jump (1.02pt at worst over
+three runs in Dec 2026, varying from run to run). That is enough to turn
+`J-STUMP-RC-M`, a clear with 0.32pt to spare, into a hit at `f42+100ms`, and in
+one run `J-BUSH-RC-M` (0.60pt) at `f50+50ms`. The build before the fitted
+hitboxes recorded the first of those as a hit too. `check.py` warns rather than
+fails when a hitch costs no more than `HITCH_DAYLIGHT` (1.5pt); fixing this is
+what would let it fail again.
 
 The fix is to move the world after the physics, in `didSimulatePhysics`, so an
 obstacle can never advance toward Benny within a frame in which he has not

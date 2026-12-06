@@ -7,6 +7,7 @@
    "DogArt.bodyOffsetXFraction": 0.054,
    "DogArt.bodyWidthFraction": 0.786,
    "DogArt.forgivenessFraction": 0.08,
+   "DogArt.groundLineFraction": 0.001,
    "DogArt.jumpLifts": [
     0.077,
     0.0,
@@ -22,13 +23,181 @@
    "DogArt.slideHeightFraction": 0.391,
    "DogArt.slideOffsetXFraction": -0.028,
    "DogArt.slideWidthFraction": 0.77,
+   "HitShapes.jump": [
+    [
+     0.3081,
+     0.077,
+     0.367,
+     0.077,
+     0.367,
+     0.714,
+     -0.3266,
+     0.797,
+     -0.339,
+     0.797,
+     -0.339,
+     0.4712,
+     -0.2768,
+     0.2012,
+     -0.1518,
+     0.0916
+    ],
+    [
+     -0.339,
+     0.0224,
+     0.367,
+     0.4683,
+     0.367,
+     0.797,
+     0.1266,
+     0.797,
+     -0.2775,
+     0.6902,
+     -0.3063,
+     0.6701,
+     -0.339,
+     0.6241
+    ],
+    [
+     -0.3169,
+     0.0493,
+     0.367,
+     0.3038,
+     0.367,
+     0.797,
+     -0.2654,
+     0.797,
+     -0.2957,
+     0.7672,
+     -0.339,
+     0.6863,
+     -0.339,
+     0.0647
+    ],
+    [
+     -0.1097,
+     0.0904,
+     0.367,
+     0.26,
+     0.367,
+     0.797,
+     -0.3246,
+     0.797,
+     -0.339,
+     0.7826,
+     -0.339,
+     0.2139,
+     -0.1245,
+     0.0939
+    ],
+    [
+     -0.339,
+     0.2027,
+     0.367,
+     0.3143,
+     0.367,
+     0.797,
+     -0.2689,
+     0.797,
+     -0.2896,
+     0.768,
+     -0.3116,
+     0.7139,
+     -0.339,
+     0.3959
+    ],
+    [
+     -0.339,
+     0.2132,
+     0.367,
+     0.2753,
+     0.367,
+     0.797,
+     -0.2844,
+     0.797,
+     -0.3086,
+     0.7528,
+     -0.3193,
+     0.7152,
+     -0.339,
+     0.4288
+    ],
+    [
+     0.367,
+     0.108,
+     0.367,
+     0.797,
+     -0.331,
+     0.797,
+     -0.339,
+     0.4486,
+     -0.339,
+     0.2183,
+     -0.3325,
+     0.2121
+    ],
+    [
+     0.3276,
+     0.046,
+     0.367,
+     0.046,
+     0.367,
+     0.6741,
+     0.3348,
+     0.6922,
+     -0.225,
+     0.797,
+     -0.3125,
+     0.797,
+     -0.339,
+     0.5144,
+     -0.339,
+     0.2661
+    ],
+    [
+     0.367,
+     0.0753,
+     0.367,
+     0.797,
+     -0.339,
+     0.797,
+     -0.339,
+     0.3455,
+     -0.3,
+     0.2359,
+     -0.2819,
+     0.2105,
+     -0.1891,
+     0.1679
+    ],
+    [
+     0.3323,
+     0.067,
+     0.367,
+     0.067,
+     0.367,
+     0.7294,
+     0.3119,
+     0.781,
+     -0.2531,
+     0.797,
+     -0.339,
+     0.797,
+     -0.339,
+     0.2709,
+     -0.2447,
+     0.1359
+    ]
+   ],
    "Layout.dogPlantDepth": 5.6,
    "Layout.dogWidth": 100.0,
    "Layout.dogX": 100.0,
    "Layout.duckClearance": 41.6,
-   "Layout.jumpHeight": 144.0,
+   "Layout.jumpHeight": 129.6,
    "Layout.obstacleSink": 9.6,
    "Layout.openingSpeed": 250.4396,
+   "Layout.physicsStep": 0.0167,
+   "Layout.poseLag": 0.0333,
    "Layout.slideDistance": 320.0,
    "Layout.speedScale": 0.8944,
    "Layout.topSpeed": 393.548,
@@ -36,8 +205,10 @@
    "ObstacleArt.benchHeight": 82.5911,
    "ObstacleArt.benchSink": 4.8,
    "ObstacleArt.benchUnderseat": 0.494,
-   "ObstacleArt.clearance": 0.15,
+   "ObstacleArt.clearance": 0.185,
    "ObstacleArt.heightJitter": 0.04,
+   "ObstacleArt.heightShare": 0.5,
+   "ObstacleArt.maxStretch": 1.6,
    "ObstacleArt.pairRecovery": 0.28,
    "ObstacleArt.sizeTiers": [
     250.4396,
@@ -83,8 +254,8 @@
    "bush": {
     "aspect": 1.7946,
     "heightRange": [
-     64.8,
-     100.0
+     57.6,
+     90.4
     ],
     "image": "obstacle_bush",
     "offsetXFraction": 0.0,
@@ -93,55 +264,125 @@
     "solid": {
      "centre": 0.102,
      "radius": 0.808
-    }
+    },
+    "stretchBand": [
+     -0.15,
+     0.15
+    ]
    },
    "hedge": {
     "aspect": 1.2905,
     "heightRange": [
-     58.4,
-     84.8
+     56.8,
+     87.2
     ],
     "image": "obstacle_hedge",
     "offsetXFraction": -0.002,
+    "outline": [
+     -0.4755,
+     0.0,
+     0.4715,
+     0.0,
+     0.4715,
+     0.7821,
+     0.3233,
+     0.908,
+     -0.3061,
+     0.908,
+     -0.3586,
+     0.9032,
+     -0.4234,
+     0.8715,
+     -0.4755,
+     0.7995
+    ],
     "shape": "box",
     "sink": 9.6,
     "solid": {
      "base": 0.0,
      "height": 0.908,
      "width": 0.947
-    }
+    },
+    "stretchBand": [
+     -0.2,
+     0.2
+    ]
    },
    "log": {
     "aspect": 1.9493,
     "heightRange": [
-     47.2,
-     72.8
+     44.8,
+     70.4
     ],
     "image": "obstacle_log",
     "offsetXFraction": 0.0,
+    "outline": [
+     -0.475,
+     0.0,
+     0.475,
+     0.0,
+     0.475,
+     0.6562,
+     0.4315,
+     0.758,
+     -0.3899,
+     0.758,
+     -0.4223,
+     0.7264,
+     -0.4645,
+     0.6406,
+     -0.475,
+     0.5831
+    ],
     "shape": "box",
     "sink": 9.6,
     "solid": {
      "base": 0.0,
      "height": 0.758,
      "width": 0.95
-    }
+    },
+    "stretchBand": [
+     -0.25,
+     0.05
+    ]
    },
    "logStack": {
     "aspect": 1.4263,
     "heightRange": [
-     56.0,
-     81.6
+     60.0,
+     89.6
     ],
     "image": "obstacle_log_stack",
     "offsetXFraction": 0.009,
+    "outline": [
+     -0.45,
+     0.0,
+     0.468,
+     0.0,
+     0.468,
+     0.5275,
+     0.3394,
+     0.911,
+     -0.2882,
+     0.911,
+     -0.3439,
+     0.8581,
+     -0.3734,
+     0.7845,
+     -0.45,
+     0.4895
+    ],
     "shape": "box",
     "sink": 9.6,
     "solid": {
      "base": 0.0,
      "height": 0.911,
      "width": 0.918
-    }
+    },
+    "stretchBand": [
+     0.07,
+     0.25
+    ]
    },
    "occupiedBench": {
     "aspect": 2.0602,
@@ -162,18 +403,40 @@
    "stump": {
     "aspect": 0.9938,
     "heightRange": [
-     65.6,
-     92.8
+     64.8,
+     98.4
     ],
     "image": "obstacle_stump",
     "offsetXFraction": 0.0,
+    "outline": [
+     -0.475,
+     0.0,
+     0.475,
+     0.0,
+     0.475,
+     0.8088,
+     0.4567,
+     0.8724,
+     0.3442,
+     0.947,
+     -0.2951,
+     0.947,
+     -0.3629,
+     0.9283,
+     -0.475,
+     0.8598
+    ],
     "shape": "box",
     "sink": 9.6,
     "solid": {
      "base": 0.0,
      "height": 0.947,
      "width": 0.95
-    }
+    },
+    "stretchBand": [
+     -0.5,
+     0.5
+    ]
    },
    "swingset": {
     "aspect": 2.247,
@@ -200,150 +463,195 @@
   }
  },
  "timing": {
-  "airtime": 0.9238,
+  "airtime": 0.8764,
   "cliffs": {
-   "gapThere": 170.0,
-   "tightestSlackMs": 245.0
+   "gapThere": 166.9,
+   "tightestSlackMs": 210.0
   },
   "duckedTop": 27.86,
   "jumps": {
    "bush@250": {
     "clampedHigh": false,
-    "clampedLow": true,
-    "height": 64.8,
-    "hi": 141.65,
-    "lo": 93.57,
-    "ms": 192.0,
-    "solverSlackMs": 148.0
+    "clampedLow": false,
+    "clampedStretch": false,
+    "height": 60.74,
+    "hi": 135.32,
+    "length": 109.0,
+    "lo": 88.99,
+    "ms": 185.0,
+    "solverSlackMs": 185.0,
+    "stretch": 1.0
    },
    "bush@290": {
     "clampedHigh": false,
     "clampedLow": false,
-    "height": 78.68,
-    "hi": 163.56,
-    "lo": 109.63,
-    "ms": 186.0,
-    "solverSlackMs": 150.0
+    "clampedStretch": false,
+    "height": 67.19,
+    "hi": 156.59,
+    "length": 133.19,
+    "lo": 102.94,
+    "ms": 185.0,
+    "solverSlackMs": 185.0,
+    "stretch": 1.1045
    },
    "bush@335": {
     "clampedHigh": false,
     "clampedLow": false,
-    "height": 92.93,
-    "hi": 188.33,
-    "lo": 127.01,
-    "ms": 183.0,
-    "solverSlackMs": 150.0
+    "clampedStretch": false,
+    "height": 73.82,
+    "hi": 180.83,
+    "length": 159.02,
+    "lo": 118.85,
+    "ms": 185.0,
+    "solverSlackMs": 185.0,
+    "stretch": 1.2004
    },
    "hedge@250": {
     "clampedHigh": false,
     "clampedLow": false,
-    "height": 58.56,
-    "hi": 142.39,
-    "lo": 94.44,
-    "ms": 191.4,
-    "solverSlackMs": 150.0
+    "clampedStretch": false,
+    "height": 59.41,
+    "hi": 137.26,
+    "length": 76.67,
+    "lo": 91.04,
+    "ms": 184.5,
+    "solverSlackMs": 185.0,
+    "stretch": 1.0
    },
    "hedge@290": {
     "clampedHigh": false,
     "clampedLow": false,
-    "height": 68.92,
-    "hi": 164.44,
-    "lo": 109.77,
-    "ms": 188.5,
-    "solverSlackMs": 150.0
+    "clampedStretch": false,
+    "height": 64.85,
+    "hi": 158.65,
+    "length": 94.15,
+    "lo": 105.03,
+    "ms": 184.9,
+    "solverSlackMs": 185.0,
+    "stretch": 1.1251
    },
    "hedge@335": {
     "clampedHigh": false,
     "clampedLow": false,
-    "height": 78.93,
-    "hi": 189.18,
-    "lo": 127.13,
-    "ms": 185.2,
-    "solverSlackMs": 150.0
+    "clampedStretch": false,
+    "height": 71.54,
+    "hi": 181.78,
+    "length": 113.79,
+    "lo": 119.95,
+    "ms": 184.6,
+    "solverSlackMs": 185.0,
+    "stretch": 1.2325
    },
    "log@250": {
     "clampedHigh": false,
     "clampedLow": false,
-    "height": 47.46,
-    "hi": 142.09,
-    "lo": 91.82,
-    "ms": 200.7,
-    "solverSlackMs": 150.0
+    "clampedStretch": false,
+    "height": 46.91,
+    "hi": 134.72,
+    "length": 91.45,
+    "lo": 88.43,
+    "ms": 184.8,
+    "solverSlackMs": 185.0,
+    "stretch": 1.0
    },
    "log@290": {
     "clampedHigh": false,
     "clampedLow": false,
-    "height": 57.33,
-    "hi": 163.68,
-    "lo": 109.59,
-    "ms": 186.5,
-    "solverSlackMs": 150.0
+    "clampedStretch": false,
+    "height": 51.78,
+    "hi": 155.83,
+    "length": 113.3,
+    "lo": 102.2,
+    "ms": 184.9,
+    "solverSlackMs": 185.0,
+    "stretch": 1.1225
    },
    "log@335": {
     "clampedHigh": false,
     "clampedLow": false,
-    "height": 67.47,
-    "hi": 188.42,
-    "lo": 126.84,
-    "ms": 183.8,
-    "solverSlackMs": 150.0
+    "clampedStretch": false,
+    "height": 57.29,
+    "hi": 179.85,
+    "length": 137.07,
+    "lo": 117.95,
+    "ms": 184.8,
+    "solverSlackMs": 185.0,
+    "stretch": 1.2275
    },
    "logStack@250": {
     "clampedHigh": false,
     "clampedLow": false,
-    "height": 56.17,
-    "hi": 141.46,
-    "lo": 93.44,
-    "ms": 191.7,
-    "solverSlackMs": 150.0
+    "clampedStretch": false,
+    "height": 62.73,
+    "hi": 135.22,
+    "length": 89.47,
+    "lo": 88.89,
+    "ms": 185.0,
+    "solverSlackMs": 185.0,
+    "stretch": 1.0
    },
    "logStack@290": {
     "clampedHigh": false,
     "clampedLow": false,
-    "height": 66.31,
-    "hi": 163.36,
-    "lo": 108.6,
-    "ms": 188.8,
-    "solverSlackMs": 150.0
+    "clampedStretch": false,
+    "height": 68.79,
+    "hi": 157.16,
+    "length": 109.13,
+    "lo": 103.53,
+    "ms": 184.9,
+    "solverSlackMs": 185.0,
+    "stretch": 1.1123
    },
    "logStack@335": {
     "clampedHigh": false,
     "clampedLow": false,
-    "height": 76.19,
-    "hi": 187.95,
-    "lo": 125.86,
-    "ms": 185.3,
-    "solverSlackMs": 150.0
+    "clampedStretch": false,
+    "height": 74.06,
+    "hi": 180.1,
+    "length": 129.57,
+    "lo": 118.27,
+    "ms": 184.6,
+    "solverSlackMs": 185.0,
+    "stretch": 1.2266
    },
    "stump@250": {
     "clampedHigh": false,
     "clampedLow": false,
-    "height": 65.89,
-    "hi": 142.56,
-    "lo": 94.16,
-    "ms": 193.2,
-    "solverSlackMs": 150.0
+    "clampedStretch": false,
+    "height": 67.91,
+    "hi": 136.37,
+    "length": 67.48,
+    "lo": 90.15,
+    "ms": 184.6,
+    "solverSlackMs": 185.0,
+    "stretch": 1.0
    },
    "stump@290": {
     "clampedHigh": false,
     "clampedLow": false,
-    "height": 76.37,
-    "hi": 164.34,
-    "lo": 109.6,
-    "ms": 188.8,
-    "solverSlackMs": 150.0
+    "clampedStretch": false,
+    "height": 74.88,
+    "hi": 155.59,
+    "length": 85.48,
+    "lo": 102.07,
+    "ms": 184.5,
+    "solverSlackMs": 185.0,
+    "stretch": 1.1487
    },
    "stump@335": {
     "clampedHigh": false,
     "clampedLow": false,
-    "height": 86.14,
-    "hi": 189.24,
-    "lo": 125.21,
-    "ms": 191.1,
-    "solverSlackMs": 150.0
+    "clampedStretch": false,
+    "height": 81.1,
+    "hi": 177.3,
+    "length": 105.6,
+    "lo": 115.47,
+    "ms": 184.6,
+    "solverSlackMs": 185.0,
+    "stretch": 1.3103
    }
   },
-  "launch": 623.54,
+  "launch": 591.54,
   "slides": {
    "bench:underside": 41.6,
    "bench@250": {
@@ -379,7 +687,7 @@
     "ms": 260.9
    }
   },
-  "spawnFloorVsAirtimeMs": 376.2,
+  "spawnFloorVsAirtimeMs": 423.6,
   "standingTop": 56.79
  }
 }

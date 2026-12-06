@@ -21,8 +21,8 @@ sys.path.insert(0, HERE)
 
 import check  # noqa: E402
 import gate  # noqa: E402
-from hitbox_source import SourceError, load_world  # noqa: E402
-from timing_model import report  # noqa: E402
+from hitbox_source import JUMP_PIECES, SourceError, load_world  # noqa: E402
+from timing_model import Model as TimingModel, lengthened, report  # noqa: E402
 
 
 # --- check.py -----------------------------------------------------------------------
@@ -109,6 +109,22 @@ def checked(run, expected=None, partial=False):
 
 
 class CheckPy(unittest.TestCase):
+    def test_hits_and_clears_agree_with_the_outlines(self):
+        run = {'J-A': case('J-A', 'HIT', hitFrame=5, minSep=-1.2, speed=250.0),
+               'J-B': case('J-B', 'CLEAR', minSep=3.0, speed=250.0)}
+
+        def judged():
+            c = check.Checks()
+            check.honest_hits(c, run)
+            check.honest_clears(c, run)
+            return c
+        self.assertEqual(judged().failures, [])
+        run['J-A']['minSep'] = 0.4       # a hit with daylight between the outlines
+        run['J-B']['minSep'] = -0.6      # a clear that went through
+        failures = judged().failures
+        self.assertTrue(any('J-A hit something it was touching' in f for f in failures))
+        self.assertTrue(any('J-B cleared only what it never touched' in f for f in failures))
+
     def test_healthy_run_passes(self):
         run = healthy_run()
         c = checked(run, expected_for(run))
@@ -247,6 +263,21 @@ class CheckPy(unittest.TestCase):
         run['H-J-LOG-TOP@f10+50ms'] = case('H-J-LOG-TOP@f10+50ms', 'CLEAR')
         self.assertEqual(checked(run).failures, [])
 
+    def test_hitch_on_a_scrape_only_warns(self):
+        """A hitch may cost a clear up to HITCH_DAYLIGHT: losing a scrape to
+        that is warned about. Costing more fails, and so does a cost the run
+        didn't measure."""
+        run = healthy_run()
+        run['J-LOG-TOP']['minSep'] = 0.3
+        run['H-J-LOG-TOP@f10+50ms'] = case('H-J-LOG-TOP@f10+50ms', 'HIT', hitFrame=20, minSep=-0.7)
+        c = checked(run)
+        self.assertEqual(c.failures, [])
+        self.assertTrue(any('H-J-LOG-TOP' in w and 'daylight' in w for w in c.warnings))
+        run['H-J-LOG-TOP@f10+50ms']['minSep'] = -4.0
+        self.assertTrue(any('H-J-LOG-TOP' in f for f in checked(run).failures))
+        del run['H-J-LOG-TOP@f10+50ms']['minSep']
+        self.assertTrue(any('H-J-LOG-TOP' in f for f in checked(run).failures))
+
     def test_course_must_clear(self):
         run = healthy_run()
         run['C-SEED-1'] = case('C-SEED-1', 'HIT', notes=['score 12', 'hit a log at 300'])
@@ -312,12 +343,18 @@ class Source(unittest.TestCase):
     def test_reads_known_numbers(self):
         w = self.world
         self.assertAlmostEqual(w.const('Layout.worldScale'), 0.8)
-        self.assertAlmostEqual(w.const('Layout.jumpHeight'), 144.0)
+        self.assertAlmostEqual(w.const('Layout.jumpHeight'), 129.6)
         self.assertEqual(len(w.const('DogArt.jumpLifts')), w.jump_frames)
         self.assertAlmostEqual(w.gravity, 1350.0)
-        self.assertAlmostEqual(w.airtime, 0.9238, places=3)
+        self.assertAlmostEqual(w.airtime, 0.8764, places=3)
+        self.assertAlmostEqual(w.const('Layout.poseLag'), 2 / 60)
+        self.assertAlmostEqual(w.const('Layout.physicsStep'), 1 / 60)
         self.assertEqual(w.pieces['bush'].shape, 'disc')
         self.assertEqual(w.pieces['occupiedBench'].image, w.pieces['bench'].image)
+        self.assertAlmostEqual(w.const('ObstacleArt.heightShare'), 0.5)
+        self.assertAlmostEqual(w.const('ObstacleArt.maxStretch'), 1.6)
+        self.assertEqual(w.pieces['log'].band, (-0.25, 0.05))
+        self.assertIsNone(w.pieces['bench'].band)
         # Same-named constants in different types stay apart.
         self.assertNotEqual(w.const('ObstacleArt.clearance'), w.const('Cliff.clearance'))
 
@@ -332,10 +369,14 @@ class Source(unittest.TestCase):
             world_with('GameArt.swift', 'static let jumpLifts', 'static let jumpFloorLifts')
         self.assertIn('DogArt.jumpLifts', str(e.exception))
 
+    def test_band_outside_the_drawing_is_refused(self):
+        with self.assertRaises(SourceError):
+            world_with('ObstacleArt.swift', 'stretchBand: -0.5...0.5', 'stretchBand: -0.6...0.5')
+
     def test_unreadable_expression_is_named(self):
         with self.assertRaises(SourceError):
-            world_with('GameLayout.swift', 'static let jumpHeight: CGFloat = 180 * worldScale',
-                       'static let jumpHeight: CGFloat = someFunction(180)')
+            world_with('GameLayout.swift', 'static let jumpHeight: CGFloat = 162 * worldScale',
+                       'static let jumpHeight: CGFloat = someFunction(162)')
 
 
 class Gate(unittest.TestCase):
@@ -363,14 +404,16 @@ class Gate(unittest.TestCase):
         self.assertTrue(any('ducked box' in f for f in g.failures))
 
     def test_shrunk_window_is_called_out(self):
-        # Less clearance: every prop is solved taller, every window tighter.
-        g, _ = gate_on(world_with('ObstacleArt.swift', 'static let clearance: TimeInterval = 0.15',
-                                  'static let clearance: TimeInterval = 0.08'))
+        # Less clearance: every prop is solved taller, every window tighter —
+        # by just that much, now the solver measures the window the way hits
+        # are judged.
+        g, _ = gate_on(world_with('ObstacleArt.swift', 'static let clearance: TimeInterval = 0.185',
+                                  'static let clearance: TimeInterval = 0.12'))
         self.assertTrue(any('shrank by more than a frame' in f for f in g.failures))
         self.assertTrue(any('at least 130 ms to jump' in f for f in g.failures))
 
     def test_cliff_rule(self):
-        # Today the 170pt cap binds at every speed; lift it and ask for less
+        # Today the 170pt cap binds from about 255 up; lift it and ask for less
         # clearance, and the gaps grow until the rule fires.
         def edit(f, text):
             if f == 'ObstacleArt.swift':
@@ -379,6 +422,17 @@ class Gate(unittest.TestCase):
             return text
         g, _ = gate_on(load_world(ROOT, edit))
         self.assertTrue(any('cliff' in f for f in g.failures))
+
+    def test_outline_outside_its_box_fails(self):
+        # jump_8's front-bottom corner pushed out past the front of the box.
+        g, _ = gate_on(world_with('HitShapes.swift', '[0.3670, 0.0753, 0.3670, 0.7970,',
+                                  '[0.4500, 0.0753, 0.3670, 0.7970,'))
+        self.assertTrue(any('jump_8: the hit outline is a convex cut of its box' in f for f in g.failures))
+
+    def test_concave_outline_fails(self):
+        # The stump's top-right cut pulled inwards into a notch.
+        g, _ = gate_on(world_with('HitShapes.swift', '0.4567, 0.8724', '0.3000, 0.8724'))
+        self.assertTrue(any('stump: the hit outline is a convex cut of its solid' in f for f in g.failures))
 
     def test_model_matches_lab_within_a_few_points(self):
         """The model's windows sit within ~8pt of what the lab measured on a
@@ -390,6 +444,125 @@ class Gate(unittest.TestCase):
             lab = plan[key]
             self.assertLess(abs(row['lo'] - lab['winLo']), 8, key)
             self.assertLess(abs(row['hi'] - lab['winHi']), 8, key)
+
+
+class Model(unittest.TestCase):
+    def test_convex_overlap(self):
+        from timing_model import Convex, convex_overlap, convex_disc_overlap
+        box = Convex.box(0, 0, 10, 10)
+        self.assertTrue(convex_overlap(box, 0, 0, box, 5, 5))
+        self.assertFalse(convex_overlap(box, 0, 0, box, 10, 0), 'touching along an edge is not a hit')
+        # A corner cut away: the boxes around them overlap, the shapes don't.
+        cut = Convex([(9, 12), (12, 9), (12, 12)])
+        self.assertFalse(convex_overlap(box, 0, 0, cut, 0, 0))
+        self.assertTrue(convex_overlap(box, 0, 0, cut, -1.5, -1.5))
+        self.assertFalse(convex_disc_overlap(box, 0, 0, 15, 5, 4.5))
+        self.assertTrue(convex_disc_overlap(box, 0, 0, 15, 5, 5.5))
+        self.assertTrue(convex_disc_overlap(box, 0, 0, 5, 5, 0.5), 'a disc inside overlaps')
+
+    def test_outlines_only_ever_widen_a_window(self):
+        """Each outline sits inside its box, so judging by them can only take
+        hits away: at the same height, every window is at least as wide as the
+        boxes give. Taken at the heights the boxes would size them to, since at
+        the outlines' own the boxes leave no window at all."""
+        boxes, outlines = TimingModel(load_world(ROOT, shapes=False)), TimingModel(load_world(ROOT))
+        for name in JUMP_PIECES:
+            for tier in outlines.w.const('ObstacleArt.sizeTiers'):
+                height, _ = boxes.solve_height(boxes.w.pieces[name], tier)
+                b = boxes.jump_window(boxes.w.pieces[name], tier, height)
+                o = outlines.jump_window(outlines.w.pieces[name], tier, height)
+                key = f'{name}@{round(tier)}'
+                self.assertLessEqual(o.lo, b.lo + 1e-6, key)
+                self.assertGreaterEqual(o.hi, b.hi - 1e-6, key)
+
+    def test_the_game_measures_the_window_the_model_finds(self):
+        """`game_window` — clearanceWindow's way, a line across each moment's
+        overlap — and `jump_window`, bisecting on the lead, find the same edges
+        to within the millisecond the first samples at; and every prop comes out
+        giving exactly the clearance it was solved for.
+
+        Far edges get a point rather than half of one. Where a corner crosses a
+        corner in under a millisecond, the game's samples catch only slivers of
+        the overlap and can leave most of a point between them: the log stack's
+        far edge at 335 under the Dec 2026 jump, 0.91pt past where a 1/16ms
+        sampling puts it (jump_window: 0.20). It errs toward a taller prop, so
+        that one comes out about 3ms tighter than asked, never looser."""
+        m = TimingModel(load_world(ROOT))
+        clearance = m.w.const('ObstacleArt.clearance')
+        for name in JUMP_PIECES:
+            piece = m.w.pieces[name]
+            for tier in m.w.const('ObstacleArt.sizeTiers'):
+                height, stretch, slack, _ = m.solve_size(piece, tier)
+                near, far = m.game_window(piece, height, tier, stretch)
+                w = m.jump_window(piece, tier, height, stretch)
+                key = f'{name}@{round(tier)}'
+                self.assertAlmostEqual(near, w.lo, delta=0.5, msg=key)
+                self.assertAlmostEqual(far, w.hi, delta=1.0, msg=key)
+                self.assertAlmostEqual(slack, clearance, delta=1e-4, msg=key)
+
+    def test_lengthening_keeps_the_ends(self):
+        """What lies left of the band slides left by half the extra, what lies
+        right of it slides right by half, and only the band is stretched — with
+        a corner put in wherever an edge crosses either end of it."""
+        square = [(-10, 0), (10, 0), (10, 5), (-10, 5)]
+        out = lengthened(square, -2, 4, 6)
+        self.assertEqual(sorted({round(x, 6) for x, _ in out}), [-13, -5, 7, 13])
+        self.assertEqual(len(out), 8)
+        self.assertEqual(sorted({round(y, 6) for _, y in out}), [0, 5])
+
+    def test_an_outline_drawn_longer_is_as_long_as_the_drawing(self):
+        """Drawn longer, each prop's hit outline reaches exactly as far as its
+        ends are moved — by half the extra each, or stretched with the band where
+        the band takes in the whole drawing, as the stump's does — stays convex
+        and keeps its height. The bush stops being a disc: stretched through its
+        middle it isn't one."""
+        m = TimingModel(load_world(ROOT))
+        h = 60.0
+        for name in JUMP_PIECES:
+            piece = m.w.pieces[name]
+            plain, longer = m.hit_solid(piece, h), m.hit_solid(piece, h, 1.25)
+            self.assertEqual(longer[0], 'poly', name)
+            points = longer[1].points
+            for i in range(len(points)):
+                (ax, ay), (bx, by), (cx, cy) = points[i - 2], points[i - 1], points[i]
+                self.assertGreaterEqual((bx - ax) * (cy - by) - (by - ay) * (cx - bx), -1e-9, name)
+            lo1, hi1 = m._x_extent(longer)
+            top1 = max(y for _, y in points)
+            if plain[0] == 'poly':
+                lo0, hi0 = m._x_extent(plain)
+                top0 = max(y for _, y in plain[1].points)
+                tolerance = 1e-6
+            else:
+                _, cx, cy, radius = plain
+                lo0, hi0, top0, tolerance = cx - radius, cx + radius, cy + radius, 0.1
+            width, extra = h * piece.aspect, 0.25 * h * piece.aspect
+            a, b = piece.band[0] * width, piece.band[1] * width
+
+            def moved(x):
+                return x - extra / 2 if x <= a else x + extra / 2 if x >= b else a - extra / 2 + (x - a) * (b - a + extra) / (b - a)
+
+            self.assertAlmostEqual(lo1, moved(lo0), delta=tolerance, msg=name)
+            self.assertAlmostEqual(hi1, moved(hi0), delta=tolerance, msg=name)
+            self.assertAlmostEqual(top1, top0, delta=tolerance, msg=name)
+
+    def test_faster_tiers_grow_part_taller_and_the_rest_longer(self):
+        """The opening tier is the height-only answer at the drawing's own
+        aspect. A faster one goes ObstacleArt.heightShare of the way up to its
+        height-only answer and is drawn just long enough to give the clearance."""
+        m = TimingModel(load_world(ROOT))
+        share = m.w.const('ObstacleArt.heightShare')
+        clearance = m.w.const('ObstacleArt.clearance')
+        tiers = m.w.const('ObstacleArt.sizeTiers')
+        piece = m.w.pieces['log']
+        opening, _ = m.solve_height(piece, tiers[0])
+        self.assertEqual(m.solve_size(piece, tiers[0])[:2], (opening, 1.0))
+        for tier in tiers[1:]:
+            full, _ = m.solve_height(piece, tier)
+            height, stretch, slack, clamped = m.solve_size(piece, tier)
+            self.assertAlmostEqual(height, opening + share * (full - opening), places=6)
+            self.assertGreater(stretch, 1.0)
+            self.assertFalse(clamped)
+            self.assertAlmostEqual(slack, clearance, delta=1e-4)
 
 
 if __name__ == '__main__':

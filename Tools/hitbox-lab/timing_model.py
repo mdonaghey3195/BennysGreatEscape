@@ -1,11 +1,13 @@
 """How much timing each obstacle gives, worked out from the source alone.
 
-A continuous model of one jump or slide against one obstacle, built only from
-the numbers `hitbox_source` reads: the jump parabola, the pose each moment of
-the arc is drawn in, that pose's box lift, and the obstacle's solid at the
-height the game would solve for it. It has no frames and no Box2D skin, so its
-windows run a little wider than the Hitbox Lab measures on a simulator; what it
-is for is noticing when a change to the source moves them.
+A model of one jump or slide against one obstacle, built only from the numbers
+`hitbox_source` reads: the jump arc, the pose each moment of the arc is drawn
+in, that pose's hit outline (`HitShapes.jump`, or its box lift where there is
+none), and the obstacle's outline or solid at the height the game would solve
+for it. The arc is stepped the way Box2D steps it at the lab's 60 Hz, but hits
+are looked for between frames as well as at them, so its window edges sit up to
+a frame's travel from what the Hitbox Lab measures on a simulator, most within
+2pt; what it is for is noticing when a change to the source moves them.
 
 Distances are the obstacle's centre ahead of Benny's centre at the moment he
 jumps or slides, in points, as the lab uses them.
@@ -16,7 +18,185 @@ import math
 from dataclasses import dataclass
 
 DT = 1 / 2000          # seconds between samples inside an overlap
-OBSTACLE_SAMPLES = 96  # the game's own sample count in obstacleHeight
+# How often GameScene.clearanceWindow looks at a jump: a millisecond, fine
+# enough that sampling costs well under a point of window.
+GAME_STEP = 1 / 1000
+# How far the drawing runs behind the physics (Layout.poseLag) and the step
+# Box2D flies the jump in (Layout.physicsStep) are the game's own constants,
+# read from the source like the rest; see their notes in GameLayout.swift.
+# Stepping the arc took the model's far window edges from 4 to 8pt beyond the
+# lab's to within 2 (Dec 2026 sweeps of the outlines).
+
+
+class Convex:
+    """A convex outline, counter-clockwise, as `HitTest` takes them: points
+    plus its own extent along each of its sides' outward normals, so a moved
+    copy can be tested with a few additions."""
+
+    def __init__(self, points):
+        self.points = [tuple(p) for p in points]
+        xs = [p[0] for p in self.points]
+        ys = [p[1] for p in self.points]
+        self.left, self.right, self.bottom, self.top = min(xs), max(xs), min(ys), max(ys)
+        self.normals = []
+        n = len(self.points)
+        for i in range(n):
+            (ax, ay), (bx, by) = self.points[i], self.points[(i + 1) % n]
+            length = math.hypot(bx - ax, by - ay)
+            if length > 0:
+                self.normals.append(((by - ay) / length, -(bx - ax) / length))
+        self._axes = {}
+
+    @classmethod
+    def box(cls, left, bottom, right, top):
+        return cls([(left, bottom), (right, bottom), (right, top), (left, top)])
+
+    def extent(self, nx, ny):
+        d = [x * nx + y * ny for x, y in self.points]
+        return min(d), max(d)
+
+    def axes_with(self, other):
+        """Every separating axis to try against `other`, with both extents.
+        Cached by identity, holding `other` so its id can't be reused."""
+        held = self._axes.get(id(other))
+        if held is None or held[0] is not other:
+            held = (other, [(nx, ny) + self.extent(nx, ny) + other.extent(nx, ny)
+                            for nx, ny in self.normals + other.normals])
+            self._axes[id(other)] = held
+        return held[1]
+
+
+def convex_overlap(a, ax, ay, b, bx, by):
+    """Whether `a` moved by (ax, ay) overlaps `b` moved by (bx, by). Touching
+    does not count, as in HitTest.overlaps."""
+    if a.right + ax <= b.left + bx or b.right + bx <= a.left + ax:
+        return False
+    if a.top + ay <= b.bottom + by or b.top + by <= a.bottom + ay:
+        return False
+    dx, dy = bx - ax, by - ay
+    for nx, ny, alo, ahi, blo, bhi in a.axes_with(b):
+        shift = dx * nx + dy * ny
+        if bhi + shift <= alo or ahi <= blo + shift:
+            return False
+    return True
+
+
+def convex_disc_overlap(a, ax, ay, cx, cy, radius):
+    """Whether `a` moved by (ax, ay) overlaps a disc."""
+    px, py = cx - ax, cy - ay
+    pts = a.points
+    inside, nearest = True, math.inf
+    for i in range(len(pts)):
+        (x0, y0), (x1, y1) = pts[i], pts[(i + 1) % len(pts)]
+        ex, ey = x1 - x0, y1 - y0
+        if ex * (py - y0) - ey * (px - x0) < 0:
+            inside = False
+        length2 = ex * ex + ey * ey
+        t = min(max(((px - x0) * ex + (py - y0) * ey) / length2, 0.0), 1.0) if length2 else 0.0
+        nearest = min(nearest, math.hypot(px - (x0 + t * ex), py - (y0 + t * ey)))
+    return inside or nearest < radius
+
+
+def crown(cx, cy, radius, foot, sides=48):
+    """A disc's outline above `foot`, counter-clockwise round the arc from where
+    it leaves the foot to where it comes back: ObstacleArt.Piece.crown."""
+    lift = max(-1.0, min(1.0, (foot - cy) / radius))
+    start = math.asin(lift)
+    end = math.pi - start
+    return [(cx + radius * math.cos(start + (end - start) * i / sides),
+             cy + radius * math.sin(start + (end - start) * i / sides)) for i in range(sides + 1)]
+
+
+def lengthened(points, a, b, extra):
+    """`points` drawn `extra` longer through the band a..b:
+    ObstacleArt.Piece.lengthened. Callers take the hull."""
+    if b <= a or not points:
+        return list(points)
+    scale = (b - a + extra) / (b - a)
+
+    def moved(x):
+        if x <= a:
+            return x - extra / 2
+        if x >= b:
+            return x + extra / 2
+        return a - extra / 2 + (x - a) * scale
+
+    out = []
+    for i, p in enumerate(points):
+        q = points[(i + 1) % len(points)]
+        out.append(p)
+        cuts = []
+        for c in (a, b):
+            if (p[0] - c) * (q[0] - c) < 0:
+                t = (c - p[0]) / (q[0] - p[0])
+                cuts.append((t, (c, p[1] + t * (q[1] - p[1]))))
+        out += [pt for _, pt in sorted(cuts)]
+    return [(moved(x), y) for x, y in out]
+
+
+def hull(points):
+    """The convex outline round `points`, counter-clockwise, as HitTest.hull."""
+    pts = sorted(points)
+    if len(pts) <= 2:
+        return pts
+
+    def turn(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    lower, upper = [], []
+    for p in pts:
+        while len(lower) >= 2 and turn(lower[-2], lower[-1], p) <= 0:
+            lower.pop()
+        lower.append(p)
+    for p in reversed(pts):
+        while len(upper) >= 2 and turn(upper[-2], upper[-1], p) <= 0:
+            upper.pop()
+        upper.append(p)
+    return lower[:-1] + upper[:-1]
+
+
+def difference(a, b):
+    """HitTest.difference: the outline of every p - q, p in `a` and q in `b`."""
+    return hull([(px - qx, py - qy) for px, py in a for qx, qy in b])
+
+
+def chord(poly, y):
+    """HitTest.chord: where the line at height `y` crosses `poly`, or None."""
+    lo, hi = math.inf, -math.inf
+    n = len(poly)
+    for i in range(n):
+        (px, py), (qx, qy) = poly[i], poly[(i + 1) % n]
+        if min(py, qy) <= y <= max(py, qy):
+            if py == qy:
+                lo, hi = min(lo, px, qx), max(hi, px, qx)
+            else:
+                x = px + (y - py) * (qx - px) / (qy - py)
+                lo, hi = min(lo, x), max(hi, x)
+    return (lo, hi) if lo <= hi else None
+
+
+def chord_grown(poly, radius, y):
+    """HitTest.chord(of:grownBy:at:): the same for `poly` grown by `radius`."""
+    lo, hi = math.inf, -math.inf
+    n = len(poly)
+    for i in range(n):
+        (px, py), (qx, qy) = poly[i], poly[(i + 1) % n]
+        dy = y - py
+        if abs(dy) <= radius:
+            half = math.sqrt(radius * radius - dy * dy)
+            lo, hi = min(lo, px - half), max(hi, px + half)
+        ex, ey = qx - px, qy - py
+        length = math.sqrt(ex * ex + ey * ey)
+        if length <= 0:
+            continue
+        nx, ny = ey / length * radius, -ex / length * radius
+        ax, ay, bx, by = px + nx, py + ny, qx + nx, qy + ny
+        if min(ay, by) <= y <= max(ay, by):
+            if ay == by:
+                lo, hi = min(lo, ax, bx), max(hi, ax, bx)
+            else:
+                x = ax + (y - ay) * (bx - ax) / (by - ay)
+                lo, hi = min(lo, x), max(hi, x)
+    return (lo, hi) if lo <= hi else None
 
 
 @dataclass
@@ -56,6 +236,25 @@ class Model:
         self.duck = box(c('DogArt.slideWidthFraction'), c('DogArt.slideHeightFraction'),
                         c('DogArt.slideOffsetXFraction'))
         self.lifts = c('DogArt.jumpLifts')
+        self.lag = c('Layout.poseLag')
+        self.step = c('Layout.physicsStep')
+        # What a hit is judged against, per jump frame: against a jump prop the
+        # fitted outline where HitShapes has one, the lifted box where it
+        # doesn't; against a duck piece's plain box, always the lifted box; and
+        # on the ground, running, the standing box. Relative to Benny's centre
+        # and paw line.
+        left, right, top = self.stand
+        self.ground_shape = Convex.box(left, 0.0, right, top)
+        outlines = world.consts.get('HitShapes.jump') or []
+        self.pose_boxes = [Convex.box(left, lift * dog_h, right, top) for lift in self.lifts]
+        self.pose_shapes = []
+        for i, lifted in enumerate(self.pose_boxes):
+            if i < len(outlines):
+                flat = outlines[i]
+                self.pose_shapes.append(Convex([(flat[k] * dog_w, flat[k + 1] * dog_h)
+                                                for k in range(0, len(flat), 2)]))
+            else:
+                self.pose_shapes.append(lifted)
         weights = list(world.jump_weights)
         n = world.jump_frames
         shares = [weights[i] if i < len(weights) else 1 / n for i in range(n)]
@@ -67,7 +266,8 @@ class Model:
     # --- The jump ------------------------------------------------------------------
 
     def paw(self, t):
-        return max(0.0, self.v * t - 0.5 * self.g * t * t)
+        """Height of his paw line t seconds into a jump, as Box2D steps it."""
+        return max(0.0, self.v * t - 0.5 * self.g * t * (t + self.step))
 
     def frame(self, t):
         for i in range(len(self.frame_starts) - 1):
@@ -78,49 +278,32 @@ class Model:
     def lift(self, t):
         if t <= 0 or t >= self.air:
             return 0.0
-        f = self.frame(t)
+        f = self.frame(max(0.0, t - self.lag))
         return self.lifts[f] if f < len(self.lifts) else 0.0
+
+    def shape(self, t, plain=False):
+        """What Benny is judged by at time t, relative to his centre and paw
+        line: against a plain box (`plain`), his box whatever the pose."""
+        if t <= 0 or t >= self.air:
+            return self.ground_shape
+        f = self.frame(max(0.0, t - self.lag))
+        poses = self.pose_boxes if plain else self.pose_shapes
+        return poses[f] if f < len(poses) else self.ground_shape
 
     # --- Obstacles -----------------------------------------------------------------
 
     def solve_height(self, piece, speed):
-        """obstacleHeight(_:at:) without the jitter: the same bisection."""
-        c = self.w.const
-        dog_solid = self.dog_w * c('DogArt.bodyWidthFraction')
-        underfoot = piece.sink - c('Layout.dogPlantDepth')
-        clearance = c('ObstacleArt.clearance')
-        v, g = self.v, self.g
-
-        def reach(h):
-            if piece.shape == 'box':
-                return h * piece.aspect * piece.solid['width'] / 2 + dog_solid / 2
-            return h * piece.solid['radius'] + dog_solid / 2
-
-        def need_at(gap, h):
-            if piece.shape == 'box':
-                return h * piece.top_per_height()
-            r = h * piece.solid['radius']
-            rr = max(0.0, abs(gap) - dog_solid / 2)
-            return h * piece.solid['centre'] + math.sqrt(max(0.0, r * r - rr * rr))
+        """solvedHeight(_:at:): the height-only bisection, at the drawing's own
+        aspect, against the same window (`game_window`)."""
+        clearance = self.w.const('ObstacleArt.clearance')
 
         def slack(h):
-            span = reach(h)
-            earliest, latest, touches = -math.inf, math.inf, False
-            for step in range(OBSTACLE_SAMPLES + 1):
-                gap = -span + 2 * span * step / OBSTACLE_SAMPLES
-                need = need_at(gap, h) - underfoot
-                if need <= 0:
-                    continue
-                touches = True
-                remaining = v * v - 2 * g * need
-                if remaining <= 0:
-                    return -1
-                rising = (v - math.sqrt(remaining)) / g
-                falling = (v + math.sqrt(remaining)) / g
-                arrives = -gap / speed
-                latest = min(latest, arrives - rising)
-                earliest = max(earliest, arrives - falling)
-            return latest - earliest if touches else math.inf
+            window = self.game_window(piece, h, speed)
+            if window == 'clear':
+                return math.inf
+            if window == 'impossible':
+                return -1.0
+            return (window[1] - window[0]) / speed
 
         low, high = piece.low, piece.high
         if not slack(low) > clearance:
@@ -135,6 +318,101 @@ class Model:
                 high = mid
         return low, slack(low)
 
+    def solve_size(self, piece, speed):
+        """solvedSize(_:at:) without the jitter: (height, stretch, slack,
+        clamped). At a faster tier than the opening one the height goes only
+        ObstacleArt.heightShare of the way to the height-only answer, and a
+        second bisection finds the stretch — how many times its own aspect the
+        drawing is drawn long — that makes up the rest."""
+        tiers = self.w.const('ObstacleArt.sizeTiers')
+        clearance = self.w.const('ObstacleArt.clearance')
+        full, full_slack = self.solve_height(piece, speed)
+
+        def held(h):
+            return h <= piece.low + 1e-6 or h >= piece.high - 1e-6
+
+        if speed <= tiers[0] or not piece.band or held(full):
+            return full, 1.0, full_slack, held(full)
+        opening, _ = self.solve_height(piece, tiers[0])
+        if held(opening):
+            return full, 1.0, full_slack, False
+        height = opening + self.w.const('ObstacleArt.heightShare') * (full - opening)
+
+        def slack(stretch):
+            window = self.game_window(piece, height, speed, stretch)
+            if window == 'clear':
+                return math.inf
+            if window == 'impossible':
+                return -1.0
+            return (window[1] - window[0]) / speed
+
+        low, high = 1.0, self.w.const('ObstacleArt.maxStretch')
+        if not slack(high) < clearance:
+            return height, high, slack(high), True
+        for _ in range(24):
+            mid = (low + high) / 2
+            if slack(mid) > clearance:
+                low = mid
+            else:
+                high = mid
+        return height, low, slack(low), False
+
+    def game_window(self, piece, height, speed, stretch=1.0):
+        """GameScene.clearanceWindow, step for step: the leads, as the
+        obstacle's distance ahead when he jumps, that clear it — (near, far) —
+        or 'clear' or 'impossible'.
+
+        Each millisecond of the flight, the obstacle overlaps him over one
+        stretch of ground: where the line at his height crosses the difference
+        of the two shapes. That rules out a stretch of leads, and the window is
+        the widest gap those stretches leave. `jump_window` finds the same edges
+        a different way — bisecting on the lead, half a millisecond at a time —
+        and the tests hold the two together."""
+        solid = self.hit_solid(piece, height, stretch)
+        plain = solid[0] == 'plain'
+        if solid[0] in ('poly', 'plain'):
+            its = solid[1].points
+
+            def sweep(shape):
+                gaps = difference(shape.points, its)
+                return lambda y: chord(gaps, -y)
+        else:
+            _, cx, cy, radius = solid
+
+            def sweep(shape):
+                gaps = [(x - cx, y - cy) for x, y in shape.points]
+                return lambda y: chord_grown(gaps, radius, -y)
+
+        standing = sweep(self.ground_shape)
+        poses = [sweep(shape) for shape in (self.pose_boxes if plain else self.pose_shapes)]
+        starts = self.frame_starts
+        ruled = []
+        hit = standing(0.0)
+        if hit:
+            ruled.append(hit)
+        pose, t = 0, GAME_STEP
+        while t < self.air:
+            shown = t - self.lag
+            while pose < len(poses) - 1 and shown >= starts[pose + 1]:
+                pose += 1
+            paws = max(0.0, self.v * t - self.g * t * (t + self.step) / 2)
+            hit = (poses[pose] if poses else standing)(paws)
+            if hit:
+                ruled.append((hit[0] + speed * t, hit[1] + speed * t))
+            t += GAME_STEP
+        hit = standing(0.0)
+        if hit:
+            ruled.append((hit[0] + speed * self.air, math.inf))
+        if not ruled:
+            return 'clear'
+        ruled.sort(key=lambda r: r[0])
+        reach, widest = ruled[0][1], None
+        for lo, hi in ruled[1:]:
+            if lo > reach and lo - reach > (widest[1] - widest[0] if widest else 0):
+                widest = (reach, lo)
+            reach = max(reach, hi)
+        return widest if widest else 'impossible'
+
     def solid(self, piece, height):
         """The solid relative to the obstacle's centre and Benny's paw line."""
         width = height * piece.aspect
@@ -146,6 +424,42 @@ class Model:
             return ('box', cx - half, cx + half, height * s['base'] - under,
                     height * (s['base'] + s['height']) - under)
         return ('disc', cx, height * s['centre'] - under, height * s['radius'])
+
+    def hit_solid(self, piece, height, stretch=1.0):
+        """What a hit is judged against: the fitted outline where the piece has
+        one (`ObstacleArt.Piece.outline`), otherwise its solid — drawn `stretch`
+        times its own aspect long through its band, a disc so drawn becoming an
+        outline round its crown (`ObstacleArt.Piece.outlinePoints`). Relative to
+        the obstacle's centre and Benny's paw line. A box with no outline is
+        'plain': the duck pieces', which the game holds Benny's box to rather
+        than his drawing (`GameScene.obstacleUnderDog`)."""
+        points = piece.outline_points()
+        width = height * piece.aspect
+        under = piece.sink - self.w.const('Layout.dogPlantDepth')
+        extra = (stretch - 1) * width if piece.band else 0.0
+        if extra <= 0.01:
+            extra = 0.0
+        if points:
+            outline = [(x * width, y * height - under) for x, y in points]
+        elif extra and piece.shape == 'disc':
+            s = piece.solid
+            outline = crown(width * piece.offset_x, height * s['centre'] - under, height * s['radius'], -under)
+        else:
+            solid = self.solid(piece, height)
+            if solid[0] == 'box':
+                return ('plain', Convex.box(solid[1], solid[3], solid[2], solid[4]))
+            return solid
+        if extra:
+            outline = hull(lengthened(outline, piece.band[0] * width, piece.band[1] * width, extra))
+        return ('poly', Convex(outline))
+
+    @staticmethod
+    def _hits(solid, ox, shape, y):
+        """Benny's `shape` raised to paw height `y`, against `solid` moved `ox` ahead."""
+        if solid[0] in ('poly', 'plain'):
+            return convex_overlap(shape, 0.0, y, solid[1], ox, 0.0)
+        _, cx, cy, rad = solid
+        return convex_disc_overlap(shape, 0.0, y, cx + ox, cy, rad)
 
     @staticmethod
     def _overlaps(solid, ox, left, right, floor, top):
@@ -162,25 +476,26 @@ class Model:
     def _x_extent(solid):
         if solid[0] == 'box':
             return solid[1], solid[2]
+        if solid[0] in ('poly', 'plain'):
+            return solid[1].left, solid[1].right
         return solid[1] - solid[3], solid[1] + solid[3]
 
     def jump_hits(self, solid, speed, d):
-        left, right, top_f = self.stand
+        left, right, _ = self.stand
         lo, hi = self._x_extent(solid)
-        # When the solid and the box can overlap sideways at all.
+        # When the solid and the box can overlap sideways at all. Every outline
+        # sits inside its box, so the box's reach bounds them all.
         t0 = max(0.0, (lo + d - right) / speed)
         t1 = (hi + d - left) / speed
         if t1 < 0:
             return False
+        plain = solid[0] == 'plain'
         t = t0
         while t <= t1:
-            y = self.paw(t)
-            floor = y + self.lift(t) * self.dog_h
-            if self._overlaps(solid, d - speed * t, left, right, floor, y + top_f):
+            if self._hits(solid, d - speed * t, self.shape(t, plain), self.paw(t)):
                 return True
             t += DT
-        y = self.paw(t1)
-        return self._overlaps(solid, d - speed * t1, left, right, y + self.lift(t1) * self.dog_h, y + top_f)
+        return self._hits(solid, d - speed * t1, self.shape(t1, plain), self.paw(t1))
 
     def _edges(self, hits, start, stop, step):
         """Bisect the clear stretch around the first clear lead in [start, stop]."""
@@ -206,10 +521,10 @@ class Model:
         hi = bisect(hi - step, hi)
         return lo, hi
 
-    def jump_window(self, piece, speed, height=None):
+    def jump_window(self, piece, speed, height=None, stretch=1.0):
         if height is None:
-            height, _ = self.solve_height(piece, speed)
-        solid = self.solid(piece, height)
+            height, stretch, _, _ = self.solve_size(piece, speed)
+        solid = self.hit_solid(piece, height, stretch)
         edges = self._edges(lambda d: self.jump_hits(solid, speed, d), -50, 600, 1.0)
         return None if edges is None else Window(edges[0], edges[1], speed)
 
@@ -263,11 +578,13 @@ def report(world):
     for name in JUMP_PIECES:
         piece = world.pieces[name]
         for tier in c('ObstacleArt.sizeTiers'):
-            height, slack = m.solve_height(piece, tier)
-            w = m.jump_window(piece, tier, height)
+            height, stretch, slack, _ = m.solve_size(piece, tier)
+            w = m.jump_window(piece, tier, height, stretch)
             key = f'{name}@{round(tier)}'
-            row = {'height': round(height, 2), 'solverSlackMs': round(slack * 1000, 1),
-                   'clampedLow': height <= piece.low + 1e-6, 'clampedHigh': height >= piece.high - 1e-6}
+            row = {'height': round(height, 2), 'length': round(height * piece.aspect * stretch, 2),
+                   'stretch': round(stretch, 4), 'solverSlackMs': round(slack * 1000, 1),
+                   'clampedLow': height <= piece.low + 1e-6, 'clampedHigh': height >= piece.high - 1e-6,
+                   'clampedStretch': stretch >= c('ObstacleArt.maxStretch') - 1e-6}
             if w:
                 row.update(lo=round(w.lo, 2), hi=round(w.hi, 2), ms=round(w.ms, 1))
             else:
