@@ -518,13 +518,15 @@ extension GameScene {
         /// scale as `standoffHeight` — the height the standoff flies him in at.
         ///
         /// 110 apart, which leaves about 30 units of sky between neighbouring
-        /// positions. The set sits 15 under the standoff rather than centred on
+        /// positions. The set sits 25 under the standoff rather than centred on
         /// it, because the top of the screen is not all sky: the back button
-        /// comes down to about 392, and centred on 250 the top lane put his tail
-        /// under it (seen in the simulator, Dec 2026). Lowered, the top lane
-        /// clears it and the bottom one still has about 35 units above the
-        /// lower edge of what `.aspectFill` shows (see `Layout.visibleInsetY`).
-        static let laneHeights: [CGFloat] = [125, 235, 345]
+        /// comes down to about 392. Checked in the simulator (Dec 2026):
+        /// centred on 250 the top lane put his tail under the button, and 15
+        /// down left it about 3 units clear, which the bob closes. At 25 down
+        /// the top lane clears it with room for the bob, and the bottom one
+        /// still has about 27 units above the lower edge of what `.aspectFill`
+        /// shows (see `Layout.visibleInsetY`).
+        static let laneHeights: [CGFloat] = [115, 225, 335]
         static let startLane = 1
         static var lanePitch: CGFloat { laneHeights[1] - laneHeights[0] }
 
