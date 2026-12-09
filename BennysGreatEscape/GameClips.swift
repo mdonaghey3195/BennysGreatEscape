@@ -542,18 +542,24 @@ extension GameScene {
         /// moment the swipe resolves and settles into the lane.
         static let laneChange: TimeInterval = 0.13
 
-        /// The rocket pitching through a lane change, drawn: `LaneArt`'s shallow
-        /// pose for `pitchIn`, the steep one until `pitchHold` of the move has
-        /// gone, the shallow one again for `pitchOut`, then his serious face.
-        /// Over a one-lane change that is about two frames in, three steep and
-        /// four on the way out, which reads as a swoop at 60 fps; a longer move
-        /// holds the steep pose for longer.
+        /// The rocket pitching through a lane change, drawn with `LaneArt`'s
+        /// poses. The way in is quick, because it is the swipe's answer: the
+        /// shallow pose for `pitchIn`, then the steep one until he is in his
+        /// new lane. The way out is slower, because nothing hangs on it: the
+        /// shallow pose for `levelOff.shallow`, the nearly level one for
+        /// `levelOff.nearlyLevel`, then his serious face. A one-lane change is
+        /// about 0.3 s of nose that way: two or three frames in, five steep,
+        /// five shallow and four nearly level, at 60 fps.
+        ///
+        /// It was 0.16 s and levelled off before he had arrived, which flashed
+        /// the drawings past too quickly to read as a swoop (Dec 2026). The
+        /// move kept its speed: all the extra time comes after he is in the
+        /// lane, so dodging is no slower and only the drawing settles later.
         static let pitchIn: TimeInterval = 0.04
-        static let pitchHold: Double = 0.75
-        static let pitchOut: TimeInterval = 0.06
+        static let levelOff: (shallow: TimeInterval, nearlyLevel: TimeInterval) = (0.09, 0.07)
 
         /// The fallback if `LaneArt` is missing: the serious pose tipped by this
-        /// much, in radians, nose first, and levelled again as he arrives.
+        /// much, in radians, nose first, and levelled again over `levelOff`.
         static let laneTilt: CGFloat = 0.12
 
         /// The bob once the lanes are live. The lane changes are motion enough

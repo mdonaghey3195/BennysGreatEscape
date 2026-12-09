@@ -3409,28 +3409,35 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         Haptics.lane()
     }
 
-    /// Noses the rocket into a lane change and levels it out as he arrives,
-    /// using `LaneArt`'s drawn poses: shallow, steep, shallow, then his
-    /// serious face again. Timed by `Flight.pitchIn`, `pitchHold` and
-    /// `pitchOut`.
+    /// Noses the rocket into a lane change and back out of it, using
+    /// `LaneArt`'s drawn poses. The way in is quick, because it is the swipe's
+    /// answer: the shallow pose for `Flight.pitchIn`, then the steep one until
+    /// he is in his new lane. The way out comes after he has arrived, and
+    /// slower: shallow, nearly level, then his serious face, for
+    /// `Flight.levelOff`. The move never waits on any of it.
     ///
-    /// A retarget the same way while he is still steep skips the shallow pose
-    /// on the way in, rather than dipping back through it. Without the poses,
+    /// A swipe that lands mid-pitch starts from the pose he is in. The same way
+    /// he carries on up the poses, and if he is still steep he stays steep.
+    /// The other way he passes through that way's nearly level pose first, so
+    /// the nose never jumps from up to down in one frame. Without the poses,
     /// the serious one is tipped instead.
     ///
     /// The actions hold the drawing weakly: one still waiting when the run
     /// ends would otherwise keep it alive after `restart` has let it go.
     private func pitch(_ art: SKSpriteNode, up: Bool, over move: TimeInterval) {
         let poses = up ? LaneArt.up : LaneArt.down
-        guard poses.count == 2, let serious = AngerArt.serious else {
+        let other = up ? LaneArt.down : LaneArt.up
+        guard poses.count == 3, other.count == 3, let serious = AngerArt.serious else {
             let tilt = up ? Flight.laneTilt : -Flight.laneTilt
             art.run(.sequence([
-                .rotate(toAngle: tilt, duration: move * 0.35, shortestUnitArc: true),
-                .rotate(toAngle: 0, duration: move * 0.65, shortestUnitArc: true),
+                .rotate(toAngle: tilt, duration: Flight.pitchIn, shortestUnitArc: true),
+                .wait(forDuration: max(move - Flight.pitchIn, 0)),
+                .rotate(toAngle: 0, duration: Flight.levelOff.shallow + Flight.levelOff.nearlyLevel,
+                        shortestUnitArc: true),
             ]), withKey: "pitch")
             return
         }
-        let (shallow, steep) = (poses[0], poses[1])
+        let (nearlyLevel, shallow, steep) = (poses[0], poses[1], poses[2])
 
         func put(_ pose: LaneArt.Pose) -> SKAction {
             .run { [weak self, weak art] in
@@ -3440,33 +3447,50 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         }
         let level = SKAction.run { [weak self, weak art] in
             guard let art else { return }
+            art.zRotation = 0
             self?.wear(serious, on: art)
         }
 
-        var steps: [SKAction] = []
-        var held: TimeInterval = 0
-        if art.texture !== steep.texture {
-            steps += [put(shallow), .wait(forDuration: Flight.pitchIn)]
-            held = Flight.pitchIn
+        // Where the nose is now, counted in this swipe's direction: 1 to 3 up
+        // its poses, -1 to -3 up the other way's, 0 for level.
+        let rung: Int
+        if let i = poses.firstIndex(where: { $0.texture === art.texture }) {
+            rung = i + 1
+        } else if let i = other.firstIndex(where: { $0.texture === art.texture }) {
+            rung = -(i + 1)
+        } else {
+            rung = 0
         }
+        var way: [LaneArt.Pose] = []
+        if rung < -1 { way.append(other[0]) }
+        if rung < 2 { way.append(shallow) }
+
+        var steps: [SKAction] = []
+        for pose in way {
+            steps += [put(pose), .wait(forDuration: Flight.pitchIn)]
+        }
+        let turning = Flight.pitchIn * TimeInterval(way.count)
         steps += [
             put(steep),
-            .wait(forDuration: max(move * Flight.pitchHold - held, Flight.pitchIn)),
+            .wait(forDuration: max(move - turning, Flight.pitchIn)),
             put(shallow),
-            .wait(forDuration: Flight.pitchOut),
+            .wait(forDuration: Flight.levelOff.shallow),
+            put(nearlyLevel),
+            .wait(forDuration: Flight.levelOff.nearlyLevel),
             level,
         ]
         art.run(.sequence(steps), withKey: "pitch")
     }
 
     /// Puts one of `LaneArt`'s pitched poses on the flier: hung from the anchor
-    /// that keeps its porthole where the serious pose's is, and sized against
-    /// the climb canvas like every other flight pose.
+    /// that keeps its porthole where the serious pose's is, turned by its
+    /// `tilt`, and sized against the climb canvas like every other flight pose.
     private func wear(_ pose: LaneArt.Pose, on art: SKSpriteNode) {
         let width = Launch.houseWidth * LaunchArt.flyInHouses * pose.widthInFlyFrames
         let size = pose.texture.size()
         art.anchorPoint = pose.anchor
         art.size = CGSize(width: width, height: width * size.height / size.width)
+        art.zRotation = pose.tilt
         art.texture = pose.texture
     }
 

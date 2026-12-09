@@ -4,8 +4,8 @@ through on a lane change, and print the numbers for `GameScene.LaneArt`.
 
     python3 Art/measure_lane_poses.py
 
-The lane poses are borrowed from the launch: two of the climb sheet's poses
-nosing up and two of the dive sheet's nosing down, all cut by
+The lane poses are borrowed from the launch: three of the climb sheet's poses
+nosing up and three of the dive sheet's nosing down, all cut by
 `Art/CutLaunch.swift` from the one flight sheet at one scale. CutLaunch centres
 every pose on its canvas by its outline, which is right for the launch clip
 and wrong for this: swapped in place, poses centred that way move the rocket
@@ -22,6 +22,7 @@ than the climb one, at the same scale).
 Rerun it after recutting the flight sheet or the serious pose. Standard
 library only.
 """
+import math
 import os
 import struct
 import sys
@@ -31,12 +32,18 @@ from collections import deque
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..',
                     'BennysGreatEscape', 'Assets.xcassets', 'phase_two', 'cutscene')
 
-# (name in the game, the PNG). Shallow before steep in each direction.
+# (name in the game, the PNG, degrees the game turns it, nose up positive).
+# Nearly level, then shallow, then steep, in each direction: the order
+# `LaneArt` keeps them in. The climb's nearly level pose is drawn about 4°
+# up; the dive's is drawn dead level, so the game turns it 5° nose down to
+# make the same halfway step.
 POSES = {
-    'up': [('launch_fly_4', 'launch/launch_fly.spriteatlas/launch_fly_4.imageset/launch_fly_4.png'),
-           ('launch_fly_3', 'launch/launch_fly.spriteatlas/launch_fly_3.imageset/launch_fly_3.png')],
-    'down': [('launch_dive_3', 'launch/launch_dive_3.imageset/launch_dive_3.png'),
-             ('launch_dive_2', 'launch/launch_dive_2.imageset/launch_dive_2.png')],
+    'up': [('launch_fly_5', 'launch/launch_fly.spriteatlas/launch_fly_5.imageset/launch_fly_5.png', 0),
+           ('launch_fly_4', 'launch/launch_fly.spriteatlas/launch_fly_4.imageset/launch_fly_4.png', 0),
+           ('launch_fly_3', 'launch/launch_fly.spriteatlas/launch_fly_3.imageset/launch_fly_3.png', 0)],
+    'down': [('launch_dive_4', 'launch/launch_dive_4.imageset/launch_dive_4.png', -5),
+             ('launch_dive_3', 'launch/launch_dive_3.imageset/launch_dive_3.png', 0),
+             ('launch_dive_2', 'launch/launch_dive_2.imageset/launch_dive_2.png', 0)],
 }
 FLY_CANVAS = 'launch/launch_fly.spriteatlas/launch_fly_5.imageset/launch_fly_5.png'
 SERIOUS = 'standoff/benny_serious.imageset/benny_serious.png'
@@ -141,24 +148,31 @@ def main():
 
     lines = []
     for direction, poses in POSES.items():
-        for name, rel in poses:
+        for name, rel, tilt in poses:
             w, h, cx, cy, d = porthole(os.path.join(ROOT, rel))
-            ax = (cx - target_x) / w
-            ay = ((h - cy) - target_y) / h
+            # SpriteKit turns a sprite about its anchor, so a pose the game
+            # turns needs the anchor that lands its porthole on the target
+            # after the turn: the target's offset, turned back the other way.
+            t = math.radians(tilt)
+            off_x = target_x * math.cos(t) + target_y * math.sin(t)
+            off_y = -target_x * math.sin(t) + target_y * math.cos(t)
+            ax = (cx - off_x) / w
+            ay = ((h - cy) - off_y) / h
             print(f'  {name}: {w}x{h}, porthole at ({cx:.1f}, {cy:.1f}), {d}px across')
-            lines.append((direction, name, ax, ay, w / fly_w))
+            lines.append((direction, name, ax, ay, w / fly_w, tilt))
 
     print('\npaste into LaneArt:\n')
     for direction in POSES:
         print(f'        static let {direction}: [Pose] = complete([')
-        for d, name, ax, ay, width in lines:
+        for d, name, ax, ay, width, tilt in lines:
             if d == direction:
                 # The climb poses are already loaded as `LaunchArt.flyFrames`;
                 # the dive ones are plain image sets, loaded by name.
                 source = (f'fly({name.rsplit("_", 1)[1]})' if name.startswith('launch_fly_')
                           else f'load("{name}")')
+                turned = f', tilt: {tilt}' if tilt else ''
                 print(f'            pose({source}, anchor: CGPoint(x: {ax:.4f}, y: {ay:.4f}),'
-                      f' widthInFlyFrames: {width:.4f}),')
+                      f' widthInFlyFrames: {width:.4f}{turned}),')
         print('        ])')
 
 
