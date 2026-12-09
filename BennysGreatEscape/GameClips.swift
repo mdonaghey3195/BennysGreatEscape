@@ -514,17 +514,27 @@ extension GameScene {
         /// serious pose land, and no longer.
         static let look: TimeInterval = 1.8
 
-        /// The three lanes phase two is played in, bottom to top, as heights for
-        /// the middle of his drawing.
+        /// The three lanes phase two is played in, bottom to top, on the same
+        /// scale as `standoffHeight` — the height the standoff flies him in at.
         ///
-        /// A pitch of 110 leaves about 30 units of sky between neighbouring
-        /// positions, and about 30 above the top lane and below the bottom one,
-        /// inside the 66…434 that `.aspectFill` shows on the tallest phones (see
-        /// `Layout.visibleInsetY`). The middle one is where he flies in, so the
-        /// standoff is played exactly where it always was.
-        static let laneHeights: [CGFloat] = [140, 250, 360]
+        /// 110 apart, which leaves about 30 units of sky between neighbouring
+        /// positions. The set sits 15 under the standoff rather than centred on
+        /// it, because the top of the screen is not all sky: the back button
+        /// comes down to about 392, and centred on 250 the top lane put his tail
+        /// under it (seen in the simulator, Dec 2026). Lowered, the top lane
+        /// clears it and the bottom one still has about 35 units above the
+        /// lower edge of what `.aspectFill` shows (see `Layout.visibleInsetY`).
+        static let laneHeights: [CGFloat] = [125, 235, 345]
         static let startLane = 1
         static var lanePitch: CGFloat { laneHeights[1] - laneHeights[0] }
+
+        /// Where the standoff leaves him: the middle of the scene, which is
+        /// what `startFlying` centres his canvas on.
+        static var standoffHeight: CGFloat { Layout.sceneSize.height / 2 }
+
+        /// How long he takes to drop from there into the middle lane when the
+        /// lanes go live. Slow enough to read as settling in, not as a swipe.
+        static let intoLanes: TimeInterval = 0.4
 
         /// How long one lane takes to cross. Eased out, so the move starts the
         /// moment the swipe resolves and settles into the lane.

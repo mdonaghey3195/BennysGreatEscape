@@ -169,8 +169,8 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     /// standoff from doing anything. See `startLanes`.
     private var flightLane: Int?
 
-    /// The flier's height in the middle lane, read the moment the lanes go
-    /// live. The other two are measured off it.
+    /// The flier's height where the standoff left him, read the moment the
+    /// lanes go live. Every lane is measured off it — see `laneY`.
     private var flightBaseY: CGFloat = 0
 
     /// Whether the score has asked for the dog house but the spawner hasn't
@@ -3358,16 +3358,26 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
 
     /// Hands Benny to the player: from here a swipe changes lane.
     ///
-    /// The flier's height right now is the middle lane. It is where he flew
-    /// in, and the bob, the recoil and every pose since have moved only the
-    /// drawing inside it, so the other two lanes are measured off it rather
+    /// The flier's height right now is `Flight.standoffHeight`. It is where
+    /// he flew in, and the bob, the recoil and every pose since have moved
+    /// only the drawing inside it, so the lanes are measured off it rather
     /// than set outright — and the drawing goes on hanging from its nose
-    /// exactly as before.
+    /// exactly as before. He then drops the little way into the middle lane.
     private func startLanes() {
         guard let flier = childNode(withName: "flier") else { return }
         flightBaseY = flier.position.y
         flightLane = Flight.startLane
         note("lanes live")
+
+        let drop = SKAction.moveTo(y: laneY(Flight.startLane), duration: Flight.intoLanes)
+        drop.timingMode = .easeInEaseOut
+        flier.run(drop, withKey: "lane")
+    }
+
+    /// Where the flier goes for a lane: the standoff's height, moved by the
+    /// lane's distance from it.
+    private func laneY(_ lane: Int) -> CGFloat {
+        flightBaseY + Flight.laneHeights[lane] - Flight.standoffHeight
     }
 
     /// One lane up or down from wherever he is heading.
@@ -3389,7 +3399,7 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         flightLane = target
         note("lane \(target)")
 
-        let y = flightBaseY + Flight.laneHeights[target] - Flight.laneHeights[Flight.startLane]
+        let y = laneY(target)
         let lanes = abs(y - flier.position.y) / Flight.lanePitch
         let move = SKAction.moveTo(y: y, duration: Flight.laneChange * TimeInterval(max(lanes, 0.25)))
         move.timingMode = .easeOut
