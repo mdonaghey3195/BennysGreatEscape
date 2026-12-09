@@ -3393,7 +3393,7 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     private func changeLane(by step: Int) {
         guard let lane = flightLane, !isGameOver,
               let flier = childNode(withName: "flier"),
-              let art = flier.childNode(withName: "art") else { return }
+              let art = flier.childNode(withName: "art") as? SKSpriteNode else { return }
         let target = min(max(lane + step, 0), Flight.laneHeights.count - 1)
         guard target != lane else { return }
         flightLane = target
