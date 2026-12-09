@@ -62,6 +62,14 @@ enum Haptics {
         heavy.prepare()
     }
 
+    /// A change of lane in the sky. The selection tick rather than an impact:
+    /// it's a step between fixed positions, which is what that feedback is
+    /// for, and it comes far more often than a landing does.
+    static func lane() {
+        selection.selectionChanged()
+        selection.prepare()
+    }
+
     /// A painted button taking a press. Fired from the button styles in
     /// `GameStyle`, so every button in the app gets it without asking.
     static func press() {

@@ -270,7 +270,18 @@ extension GameScene {
         /// this ships — `atScore` below is the real figure and is deliberately left
         /// alone, so turning the knob back is the only thing that has to happen.
         static let debugAtScore: Int? = nil
-        static var trigger: Int { debugAtScore ?? atScore }
+        static var trigger: Int { debugAtScore ?? launchAtArgument ?? atScore }
+
+        /// The same knob without an edit to undo: `-LaunchAt 5` in the scheme's
+        /// arguments, or in `lab.args` (see `HitboxLab.arguments`), in a Debug
+        /// build. A Release build never reads it, so it can't ship switched on.
+        private static var launchAtArgument: Int? {
+            #if DEBUG
+            return HitboxLab.argument("-LaunchAt").flatMap { Int($0) }
+            #else
+            return nil
+            #endif
+        }
 
         /// How many points before the trigger the clip's art is loaded — see
         /// `ArtWarmer`. Twenty obstacles is half a minute of play, which is far
@@ -502,6 +513,54 @@ extension GameScene {
         /// wondering whether the game has stopped working. Long enough to let the
         /// serious pose land, and no longer.
         static let look: TimeInterval = 1.8
+
+        /// The three lanes phase two is played in, bottom to top, as heights for
+        /// the middle of his drawing.
+        ///
+        /// A pitch of 110 leaves about 30 units of sky between neighbouring
+        /// positions, and about 30 above the top lane and below the bottom one,
+        /// inside the 66…434 that `.aspectFill` shows on the tallest phones (see
+        /// `Layout.visibleInsetY`). The middle one is where he flies in, so the
+        /// standoff is played exactly where it always was.
+        static let laneHeights: [CGFloat] = [140, 250, 360]
+        static let startLane = 1
+        static var lanePitch: CGFloat { laneHeights[1] - laneHeights[0] }
+
+        /// How long one lane takes to cross. Eased out, so the move starts the
+        /// moment the swipe resolves and settles into the lane.
+        static let laneChange: TimeInterval = 0.13
+
+        /// How far the rocket tips into a lane change, in radians, nose first,
+        /// and levels off again as he arrives. About seven degrees: enough to read
+        /// as steering, not so much that he looks thrown about.
+        static let laneTilt: CGFloat = 0.12
+
+        /// The bob once the lanes are live. The lane changes are motion enough
+        /// now, and the full `bob` would lift his tail under the back button in
+        /// the top lane.
+        static let laneBob: CGFloat = 5
+    }
+
+
+    /// Phase two's gameplay, behind a switch while it is being built.
+    ///
+    /// Off, the flight ends on the "To be continued…" card exactly as 1.0 does,
+    /// so `master` can ship at any point while this is half done. On, Benny takes
+    /// the lanes once the standoff is over, and there is no end yet: the back
+    /// button is the way out.
+    ///
+    /// Off unless asked for. `-PhaseTwo` in the scheme's arguments, or in
+    /// `lab.args` (see `HitboxLab.arguments`), turns it on in a Debug build, and a
+    /// Release build never reads either. The stage gates and the dials on the
+    /// planning board land here as the squirrels arrive.
+    enum Squadron {
+        static var enabled: Bool {
+            #if DEBUG
+            return HitboxLab.arguments.contains("-PhaseTwo")
+            #else
+            return false
+            #endif
+        }
     }
 
 

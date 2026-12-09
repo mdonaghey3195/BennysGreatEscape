@@ -164,6 +164,15 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     /// into the open sky.
     private var isFlying = false
 
+    /// Which lane Benny is in, or on his way to, once phase two's lanes are
+    /// live — and `nil` until then, which is what keeps a swipe through the
+    /// standoff from doing anything. See `startLanes`.
+    private var flightLane: Int?
+
+    /// The flier's height in the middle lane, read the moment the lanes go
+    /// live. The other two are measured off it.
+    private var flightBaseY: CGFloat = 0
+
     /// Whether the score has asked for the dog house but the spawner hasn't
     /// stood it up yet.
     private var launchPending = false
@@ -656,6 +665,8 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     /// A plain tap does nothing on purpose. Falling back to a jump would mean a
     /// short or lazy down-swipe launches Benny into the very rail he was trying
     /// to duck, which is the worst way to lose a run.
+    ///
+    /// In the sky the same two swipes change lane instead — see `changeLane`.
     private static let swipeThreshold: CGFloat = 24
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -680,10 +691,13 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         // for, it happens once, and a stray tap is not a request to miss it. So
         // this swallows the touch rather than acting on it.
         guard !isLaunching else { return }
-        // And nothing up here answers to a gesture yet. The dog these would
-        // steer has been taken out of the scene by `beginPhaseTwo`, so without
-        // this a swipe goes looking for a jump on a detached physics body.
-        guard !isFlying else { return }
+        // Up here a swipe changes lane, and only once the lanes are live (see
+        // `startLanes`). Before that — the entry, the standoff, or the whole
+        // flight with `Squadron` switched off — there is nothing to steer, and
+        // the dog a jump would act on has been taken out of the scene by
+        // `beginPhaseTwo`, so the touch is swallowed rather than sent looking
+        // for a jump on a detached physics body.
+        guard !isFlying || flightLane != nil else { return }
         guard let touch = touches.first else { return }
         touchOrigin = touch.location(in: self)
         gestureResolved = false
@@ -697,7 +711,9 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         guard abs(dy) >= Self.swipeThreshold else { return }
 
         gestureResolved = true
-        if dy > 0 {
+        if isFlying {
+            changeLane(by: dy > 0 ? 1 : -1)
+        } else if dy > 0 {
             jump()
         } else {
             swipedDown()
@@ -2687,7 +2703,7 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         if activeCliff != nil { doing.append("cliff") }
         if launchIncoming { doing.append("dog house incoming") }
         if isLaunching { doing.append("launch clip") }
-        if isFlying { doing.append("flying") }
+        if isFlying { doing.append(flightLane.map { "flying in lane \($0)" } ?? "flying") }
         var kinds: [String] = []
         enumerateChildNodes(withName: "obstacle") { node, _ in
             kinds.append(node.userData?["labPiece"] as? String ?? "obstacle")
@@ -3165,55 +3181,68 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         startFlying()
     }
 
-    /// The flying phase, so far: Benny comes in from the left and flies.
+    /// The flying phase: Benny comes in from the left, the rabbit laughs at
+    /// him, and then — with `Squadron` switched on — he takes the lanes.
     ///
-    /// Deliberately only this much. There are no lanes yet and nothing to dodge,
-    /// because the backdrop is what everything else will be judged against and
-    /// it is worth looking at on its own first. The run still ends after a few
-    /// seconds, the way `beginPhaseTwo` has ended it all along, so a launch can
-    /// be played through without leaving the game somewhere it can't get out of.
+    /// Switched off it is still only that much, and the run ends a few seconds
+    /// after the standoff the way `beginPhaseTwo` has ended it all along, so a
+    /// launch can be played through without leaving the game somewhere it
+    /// can't get out of.
+    ///
+    /// Benny is two nodes from here on. The `flier` is where he is — the lane
+    /// he's in, and later what an acorn is tested against — and it moves only
+    /// to fly in and to change lane. The drawing inside it, `art`, does
+    /// everything else: the poses, the bob, the recoil and the tilt. Each of
+    /// those writes `position` or `zRotation` on a node of its own, so none of
+    /// them can argue with a lane change — the trap `startAnger` describes.
     private func startFlying() {
         guard let pose = LaunchArt.flyFrames.last else { endGame(crashed: false); return }
 
         let width = Launch.houseWidth * LaunchArt.flyInHouses
-        let flier = SKSpriteNode(
+        let art = SKSpriteNode(
             texture: pose,
             size: CGSize(width: width, height: width * pose.size().height / pose.size().width)
         )
-        flier.name = "flier"
-        flier.zPosition = 10
+        art.name = "art"
 
         // Anchored on the rocket's nose, not the canvas centre — see
-        // `LaunchArt.flyNose`. His position is therefore where the *nose* goes,
-        // so the figures below are worked back from where the centred sprite
-        // used to sit: he ends up in exactly the same place, and every later
-        // texture swap hangs from the same point.
-        flier.anchorPoint = LaunchArt.flyNose
-        let noseX = Layout.dogX + (LaunchArt.flyNose.x - 0.5) * flier.size.width
+        // `LaunchArt.flyNose`. The flier's position is therefore where the
+        // *nose* goes, so the figures below are worked back from where the
+        // centred sprite used to sit: he ends up in exactly the same place, and
+        // every later texture swap hangs from the same point.
+        art.anchorPoint = LaunchArt.flyNose
+
+        let flier = SKNode()
+        flier.name = "flier"
+        flier.zPosition = 10
+        flier.addChild(art)
+        let noseX = Layout.dogX + (LaunchArt.flyNose.x - 0.5) * art.size.width
         let noseY = Layout.sceneSize.height / 2
-            + (LaunchArt.flyNose.y - 0.5) * flier.size.height
-        flier.position = CGPoint(x: -flier.size.width, y: noseY)
+            + (LaunchArt.flyNose.y - 0.5) * art.size.height
+        flier.position = CGPoint(x: -art.size.width, y: noseY)
         addChild(flier)
 
         let entry = SKAction.moveTo(x: noseX, duration: Flight.entry)
         entry.timingMode = .easeOut
 
-        // A slow rise and fall on top of it, so he reads as flying rather than
-        // as a sticker on a scrolling picture. It is the only motion he has
-        // until the lanes arrive.
+        // A slow rise and fall once he's in, so he reads as flying rather than
+        // as a sticker on a scrolling picture. On the drawing, not the flier.
         let bob = SKAction.sequence([
             .moveBy(x: 0, y: Flight.bob, duration: Flight.bobTime),
             .moveBy(x: 0, y: -Flight.bob, duration: Flight.bobTime),
         ])
         bob.timingMode = .easeInEaseOut
 
-        let arrive = SKAction.sequence([entry, .repeatForever(bob)])
+        let arrive = {
+            flier.run(entry)
+            art.run(.sequence([.wait(forDuration: Flight.entry), .repeatForever(bob)]))
+        }
 
         // No saucer, no clip — `runIntro`'s stance for missing art, and for the
         // same reason. Benny still flies in and the phase still starts.
-        guard let ufo = makeUfo(nextTo: flier) else {
-            flier.run(arrive)
-            endFlightAfterLook()
+        guard let ufo = makeUfo(nextTo: art) else {
+            arrive()
+            afterStandoff()
             return
         }
         addChild(ufo)
@@ -3244,7 +3273,7 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
 
         run(.sequence([
             .wait(forDuration: Rabbit.flyIn + Rabbit.beforeBenny),
-            .run { flier.run(arrive) },
+            .run { arrive() },
 
             .wait(forDuration: Flight.entry + Rabbit.beforeLaugh),
             .run { ufo.run(laugh) },
@@ -3260,15 +3289,25 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
             .run { [weak self] in
                 ufo.removeAllActions()
                 ufo.run(.sequence([away, .removeFromParent()]))
-                self?.startAnger(flier)
+                self?.startAnger(art)
             },
 
             .wait(forDuration: Rabbit.angry + Rabbit.hold),
             .run { [weak self] in
-                self?.settle(flier)
-                self?.endFlightAfterLook()
+                self?.settle(art)
+                self?.afterStandoff()
             },
         ]))
+    }
+
+    /// What follows the standoff: the lanes with `Squadron` switched on, the
+    /// "To be continued…" card a moment later with it off.
+    private func afterStandoff() {
+        if Squadron.enabled {
+            startLanes()
+        } else {
+            endFlightAfterLook()
+        }
     }
 
     /// Benny watches the rabbit laugh and loses his temper.
@@ -3282,10 +3321,10 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     /// sheets are a different shape from the launch sheet — 1.71 against 0.99 —
     /// and carry the rocket somewhere else on the canvas, so setting a texture
     /// on its own would both squash him and jump him a sixth of his height.
-    private func startAnger(_ flier: SKSpriteNode) {
+    private func startAnger(_ art: SKSpriteNode) {
         guard let first = AngerArt.frames.first else { return }
-        flier.removeAllActions()
-        wear(first, on: flier)
+        art.removeAllActions()
+        wear(first, on: art)
 
         // Sinks as he winds up, jerks back as the burst goes off — the drift
         // taken out of the sheet, put back with a shape.
@@ -3294,22 +3333,77 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         let up = SKAction.moveBy(x: 0, y: Rabbit.recoil, duration: Rabbit.angry * 0.3)
         up.timingMode = .easeOut
 
-        flier.run(.animate(with: AngerArt.frames, timePerFrame: Rabbit.angryFrame))
-        flier.run(.sequence([down, up]))
+        art.run(.animate(with: AngerArt.frames, timePerFrame: Rabbit.angryFrame))
+        art.run(.sequence([down, up]))
     }
 
     /// And composes himself. This is the face the flying phase is played on.
-    private func settle(_ flier: SKSpriteNode) {
+    ///
+    /// With the lanes coming, the bob drops to `Flight.laneBob`: changing lane
+    /// is motion enough, and the full one lifts him under the back button in
+    /// the top lane.
+    private func settle(_ art: SKSpriteNode) {
         guard let serious = AngerArt.serious else { return }
-        flier.removeAllActions()
-        wear(serious, on: flier)
+        art.removeAllActions()
+        wear(serious, on: art)
 
+        let lift = Squadron.enabled ? Flight.laneBob : Flight.bob
         let bob = SKAction.sequence([
-            .moveBy(x: 0, y: Flight.bob, duration: Flight.bobTime),
-            .moveBy(x: 0, y: -Flight.bob, duration: Flight.bobTime),
+            .moveBy(x: 0, y: lift, duration: Flight.bobTime),
+            .moveBy(x: 0, y: -lift, duration: Flight.bobTime),
         ])
         bob.timingMode = .easeInEaseOut
-        flier.run(.repeatForever(bob))
+        art.run(.repeatForever(bob))
+    }
+
+    /// Hands Benny to the player: from here a swipe changes lane.
+    ///
+    /// The flier's height right now is the middle lane. It is where he flew
+    /// in, and the bob, the recoil and every pose since have moved only the
+    /// drawing inside it, so the other two lanes are measured off it rather
+    /// than set outright — and the drawing goes on hanging from its nose
+    /// exactly as before.
+    private func startLanes() {
+        guard let flier = childNode(withName: "flier") else { return }
+        flightBaseY = flier.position.y
+        flightLane = Flight.startLane
+        note("lanes live")
+    }
+
+    /// One lane up or down from wherever he is heading.
+    ///
+    /// A swipe that lands mid-move retargets from where he is rather than
+    /// waiting its turn, so two quick swipes carry him from the top lane to the
+    /// bottom in one movement. A queue would hold the second swipe until the
+    /// first had settled, and that is time he won't have once something is
+    /// coming at him. The move takes `laneChange` for each lane still to cross,
+    /// so a retarget keeps the speed rather than the duration.
+    ///
+    /// A swipe past the top or bottom lane does nothing: no move, no tick.
+    private func changeLane(by step: Int) {
+        guard let lane = flightLane, !isGameOver,
+              let flier = childNode(withName: "flier"),
+              let art = flier.childNode(withName: "art") else { return }
+        let target = min(max(lane + step, 0), Flight.laneHeights.count - 1)
+        guard target != lane else { return }
+        flightLane = target
+        note("lane \(target)")
+
+        let y = flightBaseY + Flight.laneHeights[target] - Flight.laneHeights[Flight.startLane]
+        let lanes = abs(y - flier.position.y) / Flight.lanePitch
+        let move = SKAction.moveTo(y: y, duration: Flight.laneChange * TimeInterval(max(lanes, 0.25)))
+        move.timingMode = .easeOut
+        flier.run(move, withKey: "lane")
+
+        // Nose into the move, level again as he arrives. On the drawing, which
+        // hangs from its nose, so it is the tail that swings.
+        art.run(.sequence([
+            .rotate(toAngle: Flight.laneTilt * CGFloat(step.signum()),
+                    duration: move.duration * 0.35, shortestUnitArc: true),
+            .rotate(toAngle: 0, duration: move.duration * 0.65, shortestUnitArc: true),
+        ]), withKey: "tilt")
+
+        Haptics.lane()
     }
 
     /// Puts one of `AngerArt`'s poses on the flier without moving or resizing
@@ -3320,21 +3414,21 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     /// `widthInFlyFrames` and hung from `AngerArt.nose`, both measured off the
     /// rocket's nose cone. Change one without the other and he changes size or
     /// jumps.
-    private func wear(_ texture: SKTexture, on flier: SKSpriteNode) {
+    private func wear(_ texture: SKTexture, on art: SKSpriteNode) {
         let width = Launch.houseWidth * LaunchArt.flyInHouses * AngerArt.widthInFlyFrames
-        flier.anchorPoint = AngerArt.nose
-        flier.size = CGSize(width: width, height: width / AngerArt.aspect)
-        flier.texture = texture
+        art.anchorPoint = AngerArt.nose
+        art.size = CGSize(width: width, height: width / AngerArt.aspect)
+        art.texture = texture
     }
 
     /// The saucer, sized against Benny and parked off the left-hand edge.
     ///
     /// `nil` when the sheet isn't there — `numberedTextures` comes back empty
     /// rather than handing out a placeholder, which is the point of it.
-    private func makeUfo(nextTo flier: SKSpriteNode) -> SKSpriteNode? {
+    private func makeUfo(nextTo art: SKSpriteNode) -> SKSpriteNode? {
         guard let first = UfoArt.frames.first, UfoArt.frames.count > 1 else { return nil }
 
-        let width = flier.size.width * Rabbit.widthInFliers
+        let width = art.size.width * Rabbit.widthInFliers
         let ufo = SKSpriteNode(
             texture: first,
             size: CGSize(width: width, height: width / UfoArt.aspect)
@@ -3807,6 +3901,8 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         hasLaunched = false
         launch = nil
         isFlying = false
+        flightLane = nil
+        flightBaseY = 0
         // `removeAllChildren` has already taken these; this is so the scene
         // isn't left holding references to them until `build` makes new ones.
         highSky = nil
@@ -3912,7 +4008,11 @@ extension GameScene {
     /// jump, first landing, first slide, first crash, retry — can be watched
     /// for hitches in the simulator with nobody at the screen. Crude on
     /// purpose: a crash now and then is part of what's being watched.
-    static let autoplays = ProcessInfo.processInfo.arguments.contains("-AutoPlay")
+    ///
+    /// Read through `HitboxLab.arguments`, so `lab.args` can switch it on in
+    /// the simulator without an edit to the scheme. It stops playing at the
+    /// launch: nothing in the sky is its to steer.
+    static let autoplays = HitboxLab.arguments.contains("-AutoPlay")
     private static var autoplayFramesDown = 0
 
     func autoplayTick() {
