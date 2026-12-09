@@ -33,6 +33,12 @@
 //  — against the same mirrored constants — and prints the clamp rather than
 //  leaving it to be worked out by hand.
 //
+//  Since Dec 2026 the game measures that window against the drawings rather
+//  than boxes (`GameScene.clearanceWindow`), with a target to match, which a
+//  standalone script can't mirror. The clamp printed here is the box answer
+//  and only a first guess now: `Tools/hitbox-lab/gate.py` prints every tier's
+//  real height and warns when one lands on its clamp.
+//
 //  **What it does not do is decide.** Each piece also gets an overlay written to
 //  `Art/preview/`, with the proposed solid drawn over the keyed art, and those
 //  are meant to be looked at. The rules below agreed with the eye on four of
@@ -142,7 +148,7 @@ private let speedScale = worldScale.squareRoot()
 private let openingSpeed = 280 * speedScale
 private let topSpeed = 440 * speedScale
 private let gravity = 9.0 * 150
-private let jumpHeight = 180 * worldScale
+private let jumpHeight = 162 * worldScale
 private let launchVelocity = (2 * gravity * jumpHeight).squareRoot()
 private let dogSolid = 125 * worldScale * 0.729
 private let underfoot = 12 * worldScale - 7 * worldScale

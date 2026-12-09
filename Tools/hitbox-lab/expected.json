@@ -21,7 +21,7 @@
    "outcome": "HIT"
   },
   "D-BENCH-2-SL-OK": {
-   "d": 134,
+   "d": 222.75,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
@@ -31,23 +31,23 @@
    "outcome": "CLEAR"
   },
   "D-BENCH-4-SL-LATE-H": {
-   "d": 59.5,
+   "d": 0,
    "hitFrame": null,
-   "outcome": "CLEAR"
+   "outcome": "N/A"
   },
   "D-BENCH-5-SL-EARLY-M": {
-   "d": 207.75,
+   "d": 385.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "D-BENCH-6-SL-EARLY-H": {
-   "d": 208.5,
-   "hitFrame": null,
-   "outcome": "CLEAR"
+   "d": 386,
+   "hitFrame": 79,
+   "outcome": "HIT"
   },
   "D-BENCH-7-JUMP-IN": {
    "d": 170,
-   "hitFrame": 45,
+   "hitFrame": 41,
    "outcome": "HIT"
   },
   "D-BENCH-8-SL-JUMP": {
@@ -56,9 +56,9 @@
    "outcome": "HIT"
   },
   "D-BENCH-9-HURDLE-TOP": {
-   "d": 0,
-   "hitFrame": null,
-   "outcome": "N/A"
+   "d": 166,
+   "hitFrame": 8,
+   "outcome": "HIT"
   },
   "D-OCC-1-STAND": {
    "d": 200,
@@ -66,7 +66,7 @@
    "outcome": "HIT"
   },
   "D-OCC-2-SL-OK": {
-   "d": 134,
+   "d": 222.75,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
@@ -76,23 +76,23 @@
    "outcome": "CLEAR"
   },
   "D-OCC-4-SL-LATE-H": {
-   "d": 59.5,
+   "d": 0,
    "hitFrame": null,
-   "outcome": "CLEAR"
+   "outcome": "N/A"
   },
   "D-OCC-5-SL-EARLY-M": {
-   "d": 207.75,
+   "d": 385.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "D-OCC-6-SL-EARLY-H": {
-   "d": 208.5,
-   "hitFrame": null,
-   "outcome": "CLEAR"
+   "d": 386,
+   "hitFrame": 79,
+   "outcome": "HIT"
   },
   "D-OCC-7-JUMP-IN": {
    "d": 170,
-   "hitFrame": 45,
+   "hitFrame": 41,
    "outcome": "HIT"
   },
   "D-OCC-8-SL-JUMP": {
@@ -101,9 +101,9 @@
    "outcome": "HIT"
   },
   "D-OCC-9-HURDLE-TOP": {
-   "d": 0,
-   "hitFrame": null,
-   "outcome": "N/A"
+   "d": 166,
+   "hitFrame": 8,
+   "outcome": "HIT"
   },
   "D-SWING-1-STAND": {
    "d": 200,
@@ -111,7 +111,7 @@
    "outcome": "HIT"
   },
   "D-SWING-2-SL-OK": {
-   "d": 139.12,
+   "d": 218,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
@@ -121,23 +121,23 @@
    "outcome": "CLEAR"
   },
   "D-SWING-4-SL-LATE-H": {
-   "d": 59.5,
+   "d": 0,
    "hitFrame": null,
-   "outcome": "CLEAR"
+   "outcome": "N/A"
   },
   "D-SWING-5-SL-EARLY-M": {
-   "d": 218,
+   "d": 375.75,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "D-SWING-6-SL-EARLY-H": {
-   "d": 218.75,
-   "hitFrame": null,
-   "outcome": "CLEAR"
+   "d": 376.5,
+   "hitFrame": 79,
+   "outcome": "HIT"
   },
   "D-SWING-7-JUMP-IN": {
    "d": 170,
-   "hitFrame": 42,
+   "hitFrame": 38,
    "outcome": "HIT"
   },
   "D-SWING-8-SL-JUMP": {
@@ -151,42 +151,42 @@
    "outcome": "N/A"
   },
   "H-D-BENCH-2-SL-OK@f20+100ms": {
-   "d": 134,
+   "d": 222.75,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-D-BENCH-2-SL-OK@f20+50ms": {
-   "d": 134,
+   "d": 222.75,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-D-BENCH-2-SL-OK@f3+100ms": {
-   "d": 134,
+   "d": 222.75,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-D-BENCH-2-SL-OK@f3+50ms": {
-   "d": 134,
+   "d": 222.75,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-D-BENCH-2-SL-OK@f40+100ms": {
-   "d": 134,
+   "d": 222.75,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-D-BENCH-2-SL-OK@f40+50ms": {
-   "d": 134,
+   "d": 222.75,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-D-BENCH-2-SL-OK@f60+100ms": {
-   "d": 134,
+   "d": 222.75,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-D-BENCH-2-SL-OK@f60+50ms": {
-   "d": 134,
+   "d": 222.75,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
@@ -231,559 +231,559 @@
    "outcome": "CLEAR"
   },
   "H-D-BENCH-5-SL-EARLY-M@f20+100ms": {
-   "d": 207.75,
+   "d": 385.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-D-BENCH-5-SL-EARLY-M@f20+50ms": {
-   "d": 207.75,
+   "d": 385.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-D-BENCH-5-SL-EARLY-M@f3+100ms": {
-   "d": 207.75,
+   "d": 385.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-D-BENCH-5-SL-EARLY-M@f3+50ms": {
-   "d": 207.75,
+   "d": 385.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-D-BENCH-5-SL-EARLY-M@f40+100ms": {
-   "d": 207.75,
+   "d": 385.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-D-BENCH-5-SL-EARLY-M@f40+50ms": {
-   "d": 207.75,
+   "d": 385.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-D-BENCH-5-SL-EARLY-M@f60+100ms": {
-   "d": 207.75,
+   "d": 385.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-D-BENCH-5-SL-EARLY-M@f60+50ms": {
-   "d": 207.75,
+   "d": 385.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-BUSH-LC-M@f12+100ms": {
-   "d": 99,
+   "d": 93,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-BUSH-LC-M@f12+50ms": {
-   "d": 99,
+   "d": 93,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-BUSH-LC-M@f27+100ms": {
-   "d": 99,
+   "d": 93,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-BUSH-LC-M@f27+50ms": {
-   "d": 99,
+   "d": 93,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-BUSH-LC-M@f3+100ms": {
-   "d": 99,
-   "hitFrame": 4,
-   "outcome": "HIT"
+   "d": 93,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-BUSH-LC-M@f3+50ms": {
-   "d": 99,
-   "hitFrame": 4,
-   "outcome": "HIT"
+   "d": 93,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-BUSH-LC-M@f42+100ms": {
-   "d": 99,
+   "d": 93,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-BUSH-LC-M@f42+50ms": {
-   "d": 99,
+   "d": 93,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-BUSH-LC-M@f50+100ms": {
-   "d": 99,
+   "d": 93,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-BUSH-LC-M@f50+50ms": {
-   "d": 99,
+   "d": 93,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-BUSH-RC-M@f12+100ms": {
-   "d": 135.5,
-   "hitFrame": 45,
-   "outcome": "HIT"
+   "d": 134.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-BUSH-RC-M@f12+50ms": {
-   "d": 135.5,
-   "hitFrame": 49,
-   "outcome": "HIT"
+   "d": 134.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-BUSH-RC-M@f27+100ms": {
-   "d": 135.5,
-   "hitFrame": 45,
-   "outcome": "HIT"
+   "d": 134.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-BUSH-RC-M@f27+50ms": {
-   "d": 135.5,
-   "hitFrame": 50,
-   "outcome": "HIT"
+   "d": 134.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-BUSH-RC-M@f3+100ms": {
-   "d": 135.5,
-   "hitFrame": 45,
-   "outcome": "HIT"
+   "d": 134.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-BUSH-RC-M@f3+50ms": {
-   "d": 135.5,
-   "hitFrame": 48,
-   "outcome": "HIT"
+   "d": 134.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-BUSH-RC-M@f42+100ms": {
-   "d": 135.5,
-   "hitFrame": 45,
-   "outcome": "HIT"
+   "d": 134.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-BUSH-RC-M@f42+50ms": {
-   "d": 135.5,
-   "hitFrame": 49,
-   "outcome": "HIT"
+   "d": 134.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-BUSH-RC-M@f50+100ms": {
-   "d": 135.5,
-   "hitFrame": 51,
-   "outcome": "HIT"
+   "d": 134.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-BUSH-RC-M@f50+50ms": {
-   "d": 135.5,
-   "hitFrame": 51,
-   "outcome": "HIT"
+   "d": 134.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-BUSH-TOP@f12+100ms": {
-   "d": 117.25,
-   "hitFrame": 46,
-   "outcome": "HIT"
+   "d": 113.62,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-BUSH-TOP@f12+50ms": {
-   "d": 117.25,
+   "d": 113.62,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-BUSH-TOP@f27+100ms": {
-   "d": 117.25,
-   "hitFrame": 46,
-   "outcome": "HIT"
+   "d": 113.62,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-BUSH-TOP@f27+50ms": {
-   "d": 117.25,
+   "d": 113.62,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-BUSH-TOP@f3+100ms": {
-   "d": 117.25,
-   "hitFrame": 46,
-   "outcome": "HIT"
+   "d": 113.62,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-BUSH-TOP@f3+50ms": {
-   "d": 117.25,
+   "d": 113.62,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-BUSH-TOP@f42+100ms": {
-   "d": 117.25,
-   "hitFrame": 46,
-   "outcome": "HIT"
+   "d": 113.62,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-BUSH-TOP@f42+50ms": {
-   "d": 117.25,
+   "d": 113.62,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-BUSH-TOP@f50+100ms": {
-   "d": 117.25,
+   "d": 113.62,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-BUSH-TOP@f50+50ms": {
-   "d": 117.25,
+   "d": 113.62,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-LOG-LC-M@f12+100ms": {
-   "d": 98,
+   "d": 89.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-LOG-LC-M@f12+50ms": {
-   "d": 98,
+   "d": 89.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-LOG-LC-M@f27+100ms": {
-   "d": 98,
+   "d": 89.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-LOG-LC-M@f27+50ms": {
-   "d": 98,
+   "d": 89.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-LOG-LC-M@f3+100ms": {
-   "d": 98,
-   "hitFrame": 4,
-   "outcome": "HIT"
+   "d": 89.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-LOG-LC-M@f3+50ms": {
-   "d": 98,
-   "hitFrame": 4,
-   "outcome": "HIT"
+   "d": 89.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-LOG-LC-M@f42+100ms": {
-   "d": 98,
+   "d": 89.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-LOG-LC-M@f42+50ms": {
-   "d": 98,
+   "d": 89.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-LOG-LC-M@f50+100ms": {
-   "d": 98,
+   "d": 89.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-LOG-LC-M@f50+50ms": {
-   "d": 98,
+   "d": 89.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-LOG-RC-M@f12+100ms": {
-   "d": 138.5,
-   "hitFrame": 47,
-   "outcome": "HIT"
+   "d": 135.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-LOG-RC-M@f12+50ms": {
-   "d": 138.5,
-   "hitFrame": 50,
-   "outcome": "HIT"
+   "d": 135.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-LOG-RC-M@f27+100ms": {
-   "d": 138.5,
-   "hitFrame": 47,
-   "outcome": "HIT"
+   "d": 135.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-LOG-RC-M@f27+50ms": {
-   "d": 138.5,
-   "hitFrame": 49,
-   "outcome": "HIT"
+   "d": 135.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-LOG-RC-M@f3+100ms": {
-   "d": 138.5,
-   "hitFrame": 47,
-   "outcome": "HIT"
+   "d": 135.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-LOG-RC-M@f3+50ms": {
-   "d": 138.5,
-   "hitFrame": 49,
-   "outcome": "HIT"
+   "d": 135.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-LOG-RC-M@f42+100ms": {
-   "d": 138.5,
-   "hitFrame": 47,
-   "outcome": "HIT"
+   "d": 135.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-LOG-RC-M@f42+50ms": {
-   "d": 138.5,
-   "hitFrame": 50,
-   "outcome": "HIT"
+   "d": 135.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-LOG-RC-M@f50+100ms": {
-   "d": 138.5,
+   "d": 135.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-LOG-RC-M@f50+50ms": {
-   "d": 138.5,
+   "d": 135.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-LOG-TOP@f12+100ms": {
-   "d": 118.25,
-   "hitFrame": 46,
-   "outcome": "HIT"
+   "d": 112.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-LOG-TOP@f12+50ms": {
-   "d": 118.25,
+   "d": 112.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-LOG-TOP@f27+100ms": {
-   "d": 118.25,
-   "hitFrame": 46,
-   "outcome": "HIT"
+   "d": 112.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-LOG-TOP@f27+50ms": {
-   "d": 118.25,
+   "d": 112.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-LOG-TOP@f3+100ms": {
-   "d": 118.25,
-   "hitFrame": 46,
-   "outcome": "HIT"
+   "d": 112.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-LOG-TOP@f3+50ms": {
-   "d": 118.25,
+   "d": 112.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-LOG-TOP@f42+100ms": {
-   "d": 118.25,
-   "hitFrame": 46,
-   "outcome": "HIT"
+   "d": 112.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-LOG-TOP@f42+50ms": {
-   "d": 118.25,
+   "d": 112.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-LOG-TOP@f50+100ms": {
-   "d": 118.25,
+   "d": 112.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-LOG-TOP@f50+50ms": {
-   "d": 118.25,
+   "d": 112.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-STUMP-LC-M@f12+100ms": {
-   "d": 97.75,
+   "d": 93.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-STUMP-LC-M@f12+50ms": {
-   "d": 97.75,
+   "d": 93.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-STUMP-LC-M@f27+100ms": {
-   "d": 97.75,
+   "d": 93.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-STUMP-LC-M@f27+50ms": {
-   "d": 97.75,
+   "d": 93.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-STUMP-LC-M@f3+100ms": {
-   "d": 97.75,
+   "d": 93.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-STUMP-LC-M@f3+50ms": {
-   "d": 97.75,
+   "d": 93.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-STUMP-LC-M@f42+100ms": {
-   "d": 97.75,
+   "d": 93.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-STUMP-LC-M@f42+50ms": {
-   "d": 97.75,
+   "d": 93.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-STUMP-LC-M@f50+100ms": {
-   "d": 97.75,
+   "d": 93.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-STUMP-LC-M@f50+50ms": {
-   "d": 97.75,
+   "d": 93.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-STUMP-RC-M@f12+100ms": {
-   "d": 138.88,
-   "hitFrame": 43,
-   "outcome": "HIT"
+   "d": 135.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-STUMP-RC-M@f12+50ms": {
-   "d": 138.88,
-   "hitFrame": 46,
-   "outcome": "HIT"
+   "d": 135.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-STUMP-RC-M@f27+100ms": {
-   "d": 138.88,
-   "hitFrame": 44,
-   "outcome": "HIT"
+   "d": 135.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-STUMP-RC-M@f27+50ms": {
-   "d": 138.88,
-   "hitFrame": 47,
-   "outcome": "HIT"
+   "d": 135.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-STUMP-RC-M@f3+100ms": {
-   "d": 138.88,
-   "hitFrame": 44,
-   "outcome": "HIT"
+   "d": 135.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-STUMP-RC-M@f3+50ms": {
-   "d": 138.88,
-   "hitFrame": 46,
-   "outcome": "HIT"
+   "d": 135.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-STUMP-RC-M@f42+100ms": {
-   "d": 138.88,
-   "hitFrame": 44,
-   "outcome": "HIT"
+   "d": 135.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-STUMP-RC-M@f42+50ms": {
-   "d": 138.88,
-   "hitFrame": 47,
-   "outcome": "HIT"
+   "d": 135.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-STUMP-RC-M@f50+100ms": {
-   "d": 138.88,
+   "d": 135.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-STUMP-RC-M@f50+50ms": {
-   "d": 138.88,
+   "d": 135.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-STUMP-TOP@f12+100ms": {
-   "d": 118.32,
-   "hitFrame": 43,
-   "outcome": "HIT"
+   "d": 114.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-STUMP-TOP@f12+50ms": {
-   "d": 118.32,
+   "d": 114.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-STUMP-TOP@f27+100ms": {
-   "d": 118.32,
-   "hitFrame": 43,
-   "outcome": "HIT"
+   "d": 114.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-STUMP-TOP@f27+50ms": {
-   "d": 118.32,
+   "d": 114.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-STUMP-TOP@f3+100ms": {
-   "d": 118.32,
-   "hitFrame": 43,
-   "outcome": "HIT"
+   "d": 114.25,
+   "hitFrame": null,
+   "outcome": "CLEAR"
   },
   "H-J-STUMP-TOP@f3+50ms": {
-   "d": 118.32,
+   "d": 114.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-STUMP-TOP@f42+100ms": {
-   "d": 118.32,
+   "d": 114.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-STUMP-TOP@f42+50ms": {
-   "d": 118.32,
+   "d": 114.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-STUMP-TOP@f50+100ms": {
-   "d": 118.32,
+   "d": 114.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "H-J-STUMP-TOP@f50+50ms": {
-   "d": 118.32,
+   "d": 114.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "J-BUSH-LC-H": {
-   "d": 95.75,
-   "hitFrame": 3,
+   "d": 88,
+   "hitFrame": 1,
    "outcome": "HIT"
   },
   "J-BUSH-LC-M": {
-   "d": 99,
+   "d": 93,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "J-BUSH-LC-P": {
-   "d": 97.38,
+   "d": 90.5,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "J-BUSH-LF": {
    "d": 150,
-   "hitFrame": 15,
+   "hitFrame": 16,
    "outcome": "HIT"
   },
   "J-BUSH-LF-J": {
-   "d": 80.75,
+   "d": 73,
    "hitFrame": 1,
    "outcome": "HIT"
   },
   "J-BUSH-RC-H": {
    "d": 138.5,
-   "hitFrame": 52,
+   "hitFrame": 50,
    "outcome": "HIT"
   },
   "J-BUSH-RC-M": {
-   "d": 135.5,
+   "d": 134.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "J-BUSH-RC-P": {
-   "d": 137,
+   "d": 0,
    "hitFrame": null,
-   "outcome": "CLEAR"
+   "outcome": "N/A"
   },
   "J-BUSH-TOP": {
-   "d": 117.25,
+   "d": 113.62,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "J-BUSH-TOP-H": {
    "d": 153.5,
-   "hitFrame": 50,
+   "hitFrame": 48,
    "outcome": "HIT"
   },
   "J-HEDGE-LC-H": {
-   "d": 97.5,
-   "hitFrame": 6,
+   "d": 89.5,
+   "hitFrame": 4,
    "outcome": "HIT"
   },
   "J-HEDGE-LC-M": {
-   "d": 98.25,
+   "d": 94,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "J-HEDGE-LC-P": {
-   "d": 0,
+   "d": 91.75,
    "hitFrame": null,
-   "outcome": "N/A"
+   "outcome": "CLEAR"
   },
   "J-HEDGE-LF": {
    "d": 150,
@@ -791,17 +791,17 @@
    "outcome": "HIT"
   },
   "J-HEDGE-LF-J": {
-   "d": 82.5,
-   "hitFrame": 3,
+   "d": 74.5,
+   "hitFrame": 1,
    "outcome": "HIT"
   },
   "J-HEDGE-RC-H": {
-   "d": 139.25,
-   "hitFrame": 50,
+   "d": 139.63,
+   "hitFrame": 49,
    "outcome": "HIT"
   },
   "J-HEDGE-RC-M": {
-   "d": 138.5,
+   "d": 134,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
@@ -811,27 +811,27 @@
    "outcome": "N/A"
   },
   "J-HEDGE-TOP": {
-   "d": 118.38,
+   "d": 114,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "J-HEDGE-TOP-H": {
-   "d": 154.25,
-   "hitFrame": 50,
+   "d": 154.63,
+   "hitFrame": 48,
    "outcome": "HIT"
   },
   "J-LOG-LC-H": {
-   "d": 93,
-   "hitFrame": 3,
+   "d": 87.5,
+   "hitFrame": 2,
    "outcome": "HIT"
   },
   "J-LOG-LC-M": {
-   "d": 98,
+   "d": 89.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "J-LOG-LC-P": {
-   "d": 95.5,
+   "d": 88.38,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
@@ -841,17 +841,17 @@
    "outcome": "HIT"
   },
   "J-LOG-LF-J": {
-   "d": 78,
+   "d": 72.5,
    "hitFrame": 1,
    "outcome": "HIT"
   },
   "J-LOG-RC-H": {
-   "d": 139.25,
-   "hitFrame": 52,
+   "d": 139.63,
+   "hitFrame": 50,
    "outcome": "HIT"
   },
   "J-LOG-RC-M": {
-   "d": 138.5,
+   "d": 135.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
@@ -861,79 +861,79 @@
    "outcome": "N/A"
   },
   "J-LOG-TOP": {
-   "d": 118.25,
+   "d": 112.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "J-LOG-TOP-H": {
-   "d": 154.25,
-   "hitFrame": 52,
+   "d": 154.63,
+   "hitFrame": 49,
    "outcome": "HIT"
   },
   "J-STACK-LC-H": {
-   "d": 97.75,
-   "hitFrame": 6,
+   "d": 87.5,
+   "hitFrame": 4,
    "outcome": "HIT"
   },
   "J-STACK-LC-M": {
-   "d": 98.5,
+   "d": 89.75,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "J-STACK-LC-P": {
-   "d": 0,
+   "d": 88.62,
    "hitFrame": null,
-   "outcome": "N/A"
+   "outcome": "CLEAR"
   },
   "J-STACK-LF": {
    "d": 150,
-   "hitFrame": 19,
+   "hitFrame": 18,
    "outcome": "HIT"
   },
   "J-STACK-LF-J": {
-   "d": 82.75,
-   "hitFrame": 3,
+   "d": 72.5,
+   "hitFrame": 1,
    "outcome": "HIT"
   },
   "J-STACK-RC-H": {
-   "d": 141.63,
-   "hitFrame": 51,
+   "d": 141.75,
+   "hitFrame": 47,
    "outcome": "HIT"
   },
   "J-STACK-RC-M": {
-   "d": 136.75,
+   "d": 134.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "J-STACK-RC-P": {
-   "d": 139.19,
+   "d": 0,
    "hitFrame": null,
-   "outcome": "CLEAR"
+   "outcome": "N/A"
   },
   "J-STACK-TOP": {
-   "d": 117.62,
+   "d": 112,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "J-STACK-TOP-H": {
-   "d": 156.63,
-   "hitFrame": 51,
+   "d": 156.75,
+   "hitFrame": 47,
    "outcome": "HIT"
   },
   "J-STUMP-LC-H": {
-   "d": 97,
-   "hitFrame": 7,
+   "d": 85,
+   "hitFrame": 4,
    "outcome": "HIT"
   },
   "J-STUMP-LC-M": {
-   "d": 97.75,
+   "d": 93.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "J-STUMP-LC-P": {
-   "d": 0,
+   "d": 89.12,
    "hitFrame": null,
-   "outcome": "N/A"
+   "outcome": "CLEAR"
   },
   "J-STUMP-LF": {
    "d": 150,
@@ -941,17 +941,17 @@
    "outcome": "HIT"
   },
   "J-STUMP-LF-J": {
-   "d": 82,
-   "hitFrame": 4,
+   "d": 70,
+   "hitFrame": 1,
    "outcome": "HIT"
   },
   "J-STUMP-RC-H": {
-   "d": 139.63,
-   "hitFrame": 49,
+   "d": 140,
+   "hitFrame": 47,
    "outcome": "HIT"
   },
   "J-STUMP-RC-M": {
-   "d": 138.88,
+   "d": 135.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
@@ -961,7 +961,7 @@
    "outcome": "N/A"
   },
   "J-STUMP-T3-LP": {
-   "d": 130.62,
+   "d": 118.5,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
@@ -971,13 +971,13 @@
    "outcome": "N/A"
   },
   "J-STUMP-TOP": {
-   "d": 118.32,
+   "d": 114.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "J-STUMP-TOP-H": {
-   "d": 154.63,
-   "hitFrame": 49,
+   "d": 155,
+   "hitFrame": 46,
    "outcome": "HIT"
   },
   "L-0-JUMP": {
@@ -1036,13 +1036,13 @@
    "outcome": "DONE"
   },
   "L-13-DIVE-PAST-LOG": {
-   "d": 118.25,
+   "d": 94.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "L-14-DIVE-INTO-CLIFF": {
    "d": 115.703,
-   "hitFrame": 33,
+   "hitFrame": 32,
    "outcome": "GAMEOVER"
   },
   "L-2-CADENCE": {
@@ -1121,18 +1121,18 @@
    "outcome": "DONE"
   },
   "L-7-CRASH-RETRY": {
-   "d": 139.25,
+   "d": 139.63,
    "hitFrame": null,
    "outcome": "DONE"
   },
   "L-7-CRASH-RETRY-JUMP": {
-   "d": 139.25,
+   "d": 139.63,
    "hitFrame": null,
    "outcome": "DONE"
   },
   "L-8-CLIFF-EARLY": {
    "d": 231.406,
-   "hitFrame": 62,
+   "hitFrame": 60,
    "outcome": "GAMEOVER"
   },
   "L-8-CLIFF-JUMP": {
@@ -1146,24 +1146,24 @@
    "outcome": "GAMEOVER"
   },
   "L-9-PAIR": {
-   "d": 134,
-   "hitFrame": 113,
+   "d": 222.75,
+   "hitFrame": 133,
    "outcome": "HIT"
   },
   "T-bench-slide-HI-EDGE": {
-   "d": 208,
+   "d": 385.5,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-bench-slide-HI-IN": {
-   "d": 203.826,
+   "d": 381.326,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-bench-slide-HI-OUT": {
-   "d": 212.174,
-   "hitFrame": null,
-   "outcome": "CLEAR"
+   "d": 389.674,
+   "hitFrame": 79,
+   "outcome": "HIT"
   },
   "T-bench-slide-LO-EDGE": {
    "d": 0,
@@ -1181,469 +1181,469 @@
    "outcome": "N/A"
   },
   "T-bush@250-HI-EDGE": {
-   "d": 138,
+   "d": 134.5,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-bush@250-HI-IN": {
-   "d": 133.826,
+   "d": 130.326,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-bush@250-HI-OUT": {
-   "d": 142.174,
-   "hitFrame": 51,
+   "d": 138.674,
+   "hitFrame": 50,
    "outcome": "HIT"
   },
   "T-bush@250-LO-EDGE": {
-   "d": 96.25,
+   "d": 88.5,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-bush@250-LO-IN": {
-   "d": 100.424,
+   "d": 92.674,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-bush@250-LO-OUT": {
-   "d": 92.076,
+   "d": 84.326,
    "hitFrame": 1,
    "outcome": "HIT"
   },
   "T-bush@290-HI-EDGE": {
-   "d": 159.25,
+   "d": 156,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-bush@290-HI-IN": {
-   "d": 154.417,
+   "d": 151.167,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-bush@290-HI-OUT": {
-   "d": 164.083,
-   "hitFrame": 50,
+   "d": 160.833,
+   "hitFrame": 49,
    "outcome": "HIT"
   },
   "T-bush@290-LO-EDGE": {
-   "d": 112.5,
+   "d": 102.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-bush@290-LO-IN": {
-   "d": 117.333,
+   "d": 107.083,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-bush@290-LO-OUT": {
-   "d": 107.667,
-   "hitFrame": 2,
+   "d": 97.417,
+   "hitFrame": 1,
    "outcome": "HIT"
   },
   "T-bush@335-HI-EDGE": {
-   "d": 183,
+   "d": 179.75,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-bush@335-HI-IN": {
-   "d": 177.417,
+   "d": 174.167,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-bush@335-HI-OUT": {
-   "d": 188.583,
-   "hitFrame": 47,
+   "d": 185.333,
+   "hitFrame": 48,
    "outcome": "HIT"
   },
   "T-bush@335-LO-EDGE": {
-   "d": 132.75,
+   "d": 118.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-bush@335-LO-IN": {
-   "d": 138.333,
+   "d": 123.833,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-bush@335-LO-OUT": {
-   "d": 127.167,
-   "hitFrame": 4,
+   "d": 112.667,
+   "hitFrame": 1,
    "outcome": "HIT"
   },
   "T-hedge@250-HI-EDGE": {
-   "d": 138.75,
+   "d": 134.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-hedge@250-HI-IN": {
-   "d": 134.576,
+   "d": 130.076,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-hedge@250-HI-OUT": {
-   "d": 142.924,
-   "hitFrame": 50,
+   "d": 138.424,
+   "hitFrame": 49,
    "outcome": "HIT"
   },
   "T-hedge@250-LO-EDGE": {
-   "d": 98,
+   "d": 90,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-hedge@250-LO-IN": {
-   "d": 102.174,
+   "d": 94.174,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-hedge@250-LO-OUT": {
-   "d": 93.826,
-   "hitFrame": 6,
+   "d": 85.826,
+   "hitFrame": 4,
    "outcome": "HIT"
   },
   "T-hedge@290-HI-EDGE": {
-   "d": 160.5,
+   "d": 157.75,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-hedge@290-HI-IN": {
-   "d": 155.667,
+   "d": 152.917,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-hedge@290-HI-OUT": {
-   "d": 165.333,
-   "hitFrame": 49,
+   "d": 162.583,
+   "hitFrame": 48,
    "outcome": "HIT"
   },
   "T-hedge@290-LO-EDGE": {
-   "d": 113.25,
+   "d": 103.75,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-hedge@290-LO-IN": {
-   "d": 118.083,
+   "d": 108.583,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-hedge@290-LO-OUT": {
-   "d": 108.417,
-   "hitFrame": 7,
+   "d": 98.917,
+   "hitFrame": 4,
    "outcome": "HIT"
   },
   "T-hedge@335-HI-EDGE": {
-   "d": 185.75,
+   "d": 181.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-hedge@335-HI-IN": {
-   "d": 180.167,
+   "d": 175.667,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-hedge@335-HI-OUT": {
-   "d": 191.333,
-   "hitFrame": 48,
+   "d": 186.833,
+   "hitFrame": 47,
    "outcome": "HIT"
   },
   "T-hedge@335-LO-EDGE": {
-   "d": 130.25,
+   "d": 119.5,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-hedge@335-LO-IN": {
-   "d": 135.833,
+   "d": 125.083,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-hedge@335-LO-OUT": {
-   "d": 124.667,
-   "hitFrame": 8,
+   "d": 113.917,
+   "hitFrame": 5,
    "outcome": "HIT"
   },
   "T-log@250-HI-EDGE": {
-   "d": 138.75,
+   "d": 135.5,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-log@250-HI-IN": {
-   "d": 134.576,
+   "d": 131.326,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-log@250-HI-OUT": {
-   "d": 142.924,
-   "hitFrame": 52,
+   "d": 139.674,
+   "hitFrame": 50,
    "outcome": "HIT"
   },
   "T-log@250-LO-EDGE": {
-   "d": 93.5,
+   "d": 88,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-log@250-LO-IN": {
-   "d": 97.674,
+   "d": 92.174,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-log@250-LO-OUT": {
-   "d": 89.326,
-   "hitFrame": 3,
+   "d": 83.826,
+   "hitFrame": 1,
    "outcome": "HIT"
   },
   "T-log@290-HI-EDGE": {
-   "d": 159,
+   "d": 155.75,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-log@290-HI-IN": {
-   "d": 154.167,
+   "d": 150.917,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-log@290-HI-OUT": {
-   "d": 163.833,
-   "hitFrame": 51,
+   "d": 160.583,
+   "hitFrame": 50,
    "outcome": "HIT"
   },
   "T-log@290-LO-EDGE": {
-   "d": 109.5,
+   "d": 100.5,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-log@290-LO-IN": {
-   "d": 114.333,
+   "d": 105.333,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-log@290-LO-OUT": {
-   "d": 104.667,
-   "hitFrame": 4,
+   "d": 95.667,
+   "hitFrame": 2,
    "outcome": "HIT"
   },
   "T-log@335-HI-EDGE": {
-   "d": 188,
+   "d": 179.5,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-log@335-HI-IN": {
-   "d": 182.417,
+   "d": 173.917,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-log@335-HI-OUT": {
-   "d": 193.583,
-   "hitFrame": 51,
+   "d": 185.083,
+   "hitFrame": 49,
    "outcome": "HIT"
   },
   "T-log@335-LO-EDGE": {
-   "d": 133,
+   "d": 117,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-log@335-LO-IN": {
-   "d": 138.583,
+   "d": 122.583,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-log@335-LO-OUT": {
-   "d": 127.417,
-   "hitFrame": 6,
+   "d": 111.417,
+   "hitFrame": 2,
    "outcome": "HIT"
   },
   "T-logStack@250-HI-EDGE": {
-   "d": 141.132,
+   "d": 134.5,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-logStack@250-HI-IN": {
-   "d": 136.958,
+   "d": 130.326,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-logStack@250-HI-OUT": {
-   "d": 145.306,
-   "hitFrame": 51,
+   "d": 138.674,
+   "hitFrame": 48,
    "outcome": "HIT"
   },
   "T-logStack@250-LO-EDGE": {
-   "d": 98.25,
+   "d": 88,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-logStack@250-LO-IN": {
-   "d": 102.424,
+   "d": 92.174,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-logStack@250-LO-OUT": {
-   "d": 94.076,
-   "hitFrame": 6,
+   "d": 83.826,
+   "hitFrame": 2,
    "outcome": "HIT"
   },
   "T-logStack@290-HI-EDGE": {
-   "d": 158.25,
+   "d": 156.25,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-logStack@290-HI-IN": {
-   "d": 153.417,
+   "d": 151.417,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-logStack@290-HI-OUT": {
-   "d": 163.083,
-   "hitFrame": 49,
+   "d": 161.083,
+   "hitFrame": 47,
    "outcome": "HIT"
   },
   "T-logStack@290-LO-EDGE": {
-   "d": 113.5,
+   "d": 103,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-logStack@290-LO-IN": {
-   "d": 118.333,
+   "d": 107.833,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-logStack@290-LO-OUT": {
-   "d": 108.667,
-   "hitFrame": 7,
+   "d": 98.167,
+   "hitFrame": 3,
    "outcome": "HIT"
   },
   "T-logStack@335-HI-EDGE": {
-   "d": 182.75,
+   "d": 178.75,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-logStack@335-HI-IN": {
-   "d": 177.167,
+   "d": 173.167,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-logStack@335-HI-OUT": {
-   "d": 188.333,
-   "hitFrame": 48,
+   "d": 184.333,
+   "hitFrame": 46,
    "outcome": "HIT"
   },
   "T-logStack@335-LO-EDGE": {
-   "d": 130.75,
+   "d": 117.5,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-logStack@335-LO-IN": {
-   "d": 136.333,
+   "d": 123.083,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-logStack@335-LO-OUT": {
-   "d": 125.167,
-   "hitFrame": 8,
+   "d": 111.917,
+   "hitFrame": 3,
    "outcome": "HIT"
   },
   "T-stump@250-HI-EDGE": {
-   "d": 139.132,
+   "d": 135.5,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-stump@250-HI-IN": {
-   "d": 134.958,
+   "d": 131.326,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-stump@250-HI-OUT": {
-   "d": 143.306,
-   "hitFrame": 49,
+   "d": 139.674,
+   "hitFrame": 47,
    "outcome": "HIT"
   },
   "T-stump@250-LO-EDGE": {
-   "d": 97.5,
+   "d": 85.5,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-stump@250-LO-IN": {
-   "d": 101.674,
+   "d": 89.674,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-stump@250-LO-OUT": {
-   "d": 93.326,
-   "hitFrame": 7,
+   "d": 81.326,
+   "hitFrame": 4,
    "outcome": "HIT"
   },
   "T-stump@290-HI-EDGE": {
-   "d": 161.5,
+   "d": 155,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-stump@290-HI-IN": {
-   "d": 156.667,
+   "d": 150.167,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-stump@290-HI-OUT": {
-   "d": 166.333,
-   "hitFrame": 48,
+   "d": 159.833,
+   "hitFrame": 46,
    "outcome": "HIT"
   },
   "T-stump@290-LO-EDGE": {
-   "d": 111.75,
+   "d": 101.5,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-stump@290-LO-IN": {
-   "d": 116.583,
+   "d": 106.333,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-stump@290-LO-OUT": {
-   "d": 106.917,
-   "hitFrame": 8,
+   "d": 96.667,
+   "hitFrame": 5,
    "outcome": "HIT"
   },
   "T-stump@335-HI-EDGE": {
-   "d": 181.75,
+   "d": 176.75,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-stump@335-HI-IN": {
-   "d": 176.167,
+   "d": 171.167,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-stump@335-HI-OUT": {
-   "d": 187.333,
-   "hitFrame": 46,
+   "d": 182.333,
+   "hitFrame": 45,
    "outcome": "HIT"
   },
   "T-stump@335-LO-EDGE": {
-   "d": 128,
+   "d": 115,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-stump@335-LO-IN": {
-   "d": 133.583,
+   "d": 120.583,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-stump@335-LO-OUT": {
-   "d": 122.417,
-   "hitFrame": 9,
+   "d": 109.417,
+   "hitFrame": 5,
    "outcome": "HIT"
   },
   "T-swingset-slide-HI-EDGE": {
-   "d": 218.25,
+   "d": 376,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-swingset-slide-HI-IN": {
-   "d": 214.076,
+   "d": 371.826,
    "hitFrame": null,
    "outcome": "CLEAR"
   },
   "T-swingset-slide-HI-OUT": {
-   "d": 222.424,
-   "hitFrame": null,
-   "outcome": "CLEAR"
+   "d": 380.174,
+   "hitFrame": 79,
+   "outcome": "HIT"
   },
   "T-swingset-slide-LO-EDGE": {
    "d": 0,

@@ -52,6 +52,19 @@ enum Probe {
 enum ObstacleSolid {
     case box(CGRect)
     case disc(centre: CGPoint, radius: CGFloat)
+    /// The box cut down to the drawing — `ObstacleArt.Piece.outline`. Convex,
+    /// counter-clockwise.
+    case polygon([CGPoint])
+
+    /// How far it reaches either side of the node's origin, for a cheap pass
+    /// before the real test.
+    var xRange: ClosedRange<CGFloat> {
+        switch self {
+        case let .box(rect): rect.minX...rect.maxX
+        case let .disc(centre, radius): (centre.x - radius)...(centre.x + radius)
+        case let .polygon(points): (points.map(\.x).min() ?? 0)...(points.map(\.x).max() ?? 0)
+        }
+    }
 }
 
 extension SKNode {
@@ -349,6 +362,11 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         // clip on this thread: everything else the run draws is loaded now,
         // while the title card is up, rather than on the frame it first appears.
         ArtWarmer.warm(.run)
+        // And every size a jump prop comes in, for the same reason: a solve is a
+        // few milliseconds, which would be a dropped frame if it landed mid-run.
+        for piece in ObstacleArt.jumps {
+            for tier in ObstacleArt.sizeTiers { _ = solvedSize(piece, at: tier) }
+        }
     }
 
     private func build() {
@@ -428,9 +446,16 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
 
     /// Copies of one repeat, laid end to end — as many as it takes to cover the
     /// scene however they happen to have wrapped. See `BackdropArt.stripCount`.
+    ///
+    /// Laid a repeat apart and drawn a shade wider than that, so each one reaches
+    /// under the next and no join can leak the background. See
+    /// `Layout.seamOverlap`, which is the whole of why they aren't the same number.
     private func strips(_ texture: SKTexture, size: CGSize, y: CGFloat) -> [SKSpriteNode] {
         (0..<BackdropArt.stripCount).map { index in
-            let strip = SKSpriteNode(texture: texture, size: size)
+            let strip = SKSpriteNode(
+                texture: texture,
+                size: CGSize(width: size.width + Layout.seamOverlap, height: size.height)
+            )
             strip.anchorPoint = .zero
             strip.position = CGPoint(x: CGFloat(index) * size.width, y: y)
             return strip
@@ -584,18 +609,12 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     /// air. Normalising means the arc fills exactly the flight whatever the sheet
     /// holds, and the numbers below only decide how the time is shared out.
     private var jumpArc: SKAction {
-        let weights: [CGFloat] = [0.06, 0.08, 0.09, 0.09, 0.15, 0.15, 0.10, 0.10, 0.09, 0.09]
         let frames = DogArt.jumpFrames
         guard !frames.isEmpty else { return gallop }
 
-        let shares = frames.indices.map {
-            $0 < weights.count ? weights[$0] : 1 / CGFloat(frames.count)
-        }
-        let whole = shares.reduce(0, +)
-
         var steps: [SKAction] = []
         for (i, texture) in frames.enumerated() {
-            let share = shares[i] / whole
+            let share = Self.jumpPoseShares[i]
             steps.append(.setTexture(texture))
             // The hitbox follows the drawing. Paired with the texture rather
             // than run on a timer of its own, so the two can never drift.
@@ -606,6 +625,16 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         // in the air, holding it beats snapping back to a gallop mid-flight.
         return .sequence(steps)
     }
+
+    /// Each jump pose's share of the flight, normalised — what `jumpArc` waits
+    /// out, and what `clearanceWindow` times the poses by.
+    private static let jumpPoseShares: [CGFloat] = {
+        let weights: [CGFloat] = [0.06, 0.08, 0.09, 0.09, 0.15, 0.15, 0.10, 0.10, 0.09, 0.09]
+        let count = DogArt.jumpFrames.count
+        let shares = (0..<count).map { $0 < weights.count ? weights[$0] : 1 / CGFloat(count) }
+        let whole = shares.reduce(0, +)
+        return shares.map { $0 / whole }
+    }()
 
     /// Only reached if the artwork is missing from the bundle.
     private func placeholderDogBody(size: CGSize) -> SKNode {
@@ -1039,7 +1068,7 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     /// construction and worth timing, at whatever speed it turns up.
     ///
     /// It caps rather than growing forever: `maxGapWidth` is as wide an
-    /// opening as the backdrop can hold. Past roughly 280 the cap binds and
+    /// opening as the backdrop can hold. Past roughly 255 the cap binds and
     /// the slack starts widening again — a fixed jump arc against a fixed gap
     /// is always easier the faster you're going, and the cap is where that
     /// takes back over.
@@ -1047,61 +1076,145 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         min(Cliff.maxGapWidth, speed * (airtime - Cliff.clearance))
     }
 
-    /// How tall to draw a jump obstacle so clearing it leaves
-    /// `ObstacleArt.clearance` to spare at this speed.
+    /// How big to draw a jump obstacle so clearing it leaves
+    /// `ObstacleArt.clearance` to spare at this speed: tall enough at the
+    /// opening tier, and at a faster one partly taller and partly longer — see
+    /// `solvedSize`.
     ///
-    /// Every caller passes `Layout.openingSpeed`, so in practice this returns
-    /// one number per piece and the argument is there to be honest about what
-    /// the answer depends on. It stays a solve rather than three constants
-    /// because the props are then still *derived*: retune `jumpHeight`, the
-    /// clearance, or a solid box, and they follow — and all three stay equally
-    /// demanding as each other, which hand-picked sizes never managed.
+    /// Only ever asked at one of `ObstacleArt.sizeTiers`, so in practice it
+    /// answers three numbers per piece, and `solvedHeight` remembers them
+    /// rather than solving again at every spawn. It stays a solve rather than
+    /// fifteen constants because the props are then still *derived*: retune
+    /// `jumpHeight`, the clearance, a solid or an outline, and they follow — and
+    /// all of them stay equally demanding as each other, which hand-picked
+    /// sizes never managed.
     ///
-    /// The gap gets the same treatment one line above, but arithmetic there and
-    /// a search here, because a prop is harder to solve than a hole. Growing it
-    /// costs on both counts at once — it reaches higher, so there is less of
-    /// the jump spent above it, *and* it grows wider with its own aspect, so
-    /// there is more of it to clear. Those pull against each other through a
-    /// square root. The slack still falls as the height rises, though, which is
+    /// The gap gets the same treatment, but arithmetic there and a search here,
+    /// because a prop is harder to solve than a hole. Growing it costs on both
+    /// counts at once — it reaches higher, so there is less of the jump spent
+    /// above it, *and* it grows wider with its own aspect, so there is more of
+    /// it to clear. The slack still falls as the height rises, though, which is
     /// all a bisection needs.
+    private func obstacleSize(_ piece: ObstacleArt.Piece, at speed: CGFloat) -> CGSize {
+        let solved = solvedSize(piece, at: speed)
+        guard !solved.clamped else { return piece.size(height: solved.low, stretch: solved.stretch) }
+
+        #if DEBUG
+        let jitter = HitboxLab.isActive
+            ? 0 : CGFloat.random(in: -ObstacleArt.heightJitter...ObstacleArt.heightJitter, using: &dice)
+        #else
+        let jitter = CGFloat.random(in: -ObstacleArt.heightJitter...ObstacleArt.heightJitter, using: &dice)
+        #endif
+        // The jitter is on the height, and only ever down from the solve, so a
+        // prop it touches is smaller all over and never harder; the length
+        // keeps its share.
+        let height = min(solved.high, max(piece.heightRange.lowerBound, solved.low * (1 + jitter)))
+        return piece.size(height: height, stretch: solved.stretch)
+    }
+
+    /// `obstacleSize`'s answer, remembered per piece and speed: a height, as
+    /// `solvedHeight`'s bracket, and how many times its own aspect to draw the
+    /// prop long.
     ///
-    /// **How the window is found.** Walk the solid's outline — `Solid.clearance`
-    /// gives the height Benny's feet need at each point of the crossing — and
-    /// ask of each point when he could have jumped and still been above it. The
-    /// parabola is above a given height for one stretch of its flight, so each
-    /// point allows an interval of launch times; clearing the whole obstacle
-    /// means being inside all of them at once, and the window is what their
-    /// overlap leaves. One `min` and one `max` over a single pass.
-    ///
-    /// Which is the same arithmetic as before for anything box-shaped — every
-    /// point shares one height, so the overlap collapses to *time above the top,
-    /// less time to pass* — and it agrees with the old closed form to the
-    /// millisecond. What it no longer does is flatten a disc into a rectangle.
-    /// See `Solid.clearance` for what that cost.
-    /// How much timing an obstacle of this height gives at this speed: the
+    /// At the opening tier that is the height alone. At a faster one the height
+    /// only grows `ObstacleArt.heightShare` of the way from the opening size to
+    /// what height alone would need there, and a second bisection, on the
+    /// length, makes up the rest — longer only ever costing slack, as taller
+    /// does. A piece with no `stretchBand`, or one whose height solve clamped,
+    /// keeps the height-only answer.
+    private func solvedSize(_ piece: ObstacleArt.Piece, at speed: CGFloat)
+        -> (low: CGFloat, high: CGFloat, stretch: CGFloat, clamped: Bool) {
+        let key = piece.texture.map { SizedFor(art: ObjectIdentifier($0), speed: speed) }
+        if let key, let known = solvedSizes[key] { return known }
+
+        let full = solvedHeight(piece, at: speed)
+        let opening = solvedHeight(piece, at: ObstacleArt.sizeTiers[0])
+        var solved = (low: full.low, high: full.high, stretch: CGFloat(1), clamped: full.clamped)
+        if speed > ObstacleArt.sizeTiers[0], piece.stretchBand != nil, !full.clamped, !opening.clamped {
+            let height = opening.low + ObstacleArt.heightShare * (full.low - opening.low)
+            func slack(_ stretch: CGFloat) -> TimeInterval {
+                clearanceSlack(piece, size: piece.size(height: height, stretch: stretch), at: speed)
+            }
+            var low: CGFloat = 1
+            var high = ObstacleArt.maxStretch
+            if !(slack(high) < ObstacleArt.clearance) {
+                solved = (height, height, high, true)
+            } else {
+                for _ in 0..<24 {
+                    let middle = (low + high) / 2
+                    if slack(middle) > ObstacleArt.clearance { low = middle } else { high = middle }
+                }
+                solved = (height, height, low, false)
+            }
+        }
+        if let key { solvedSizes[key] = solved }
+        return solved
+    }
+
+    /// The height-only bisection, remembered per piece and speed: the tallest
+    /// height found to clear `ObstacleArt.clearance` drawn at its own aspect and
+    /// the shortest found not to, or one end of `heightRange` twice over where
+    /// the answer lies past it — which then takes no jitter. `solvedSize` starts
+    /// from it.
+    private func solvedHeight(_ piece: ObstacleArt.Piece, at speed: CGFloat)
+        -> (low: CGFloat, high: CGFloat, clamped: Bool) {
+        let key = piece.texture.map { SizedFor(art: ObjectIdentifier($0), speed: speed) }
+        if let key, let known = solvedHeights[key] { return known }
+
+        func slack(_ height: CGFloat) -> TimeInterval {
+            clearanceSlack(piece, size: piece.size(height: height), at: speed)
+        }
+        var low = piece.heightRange.lowerBound
+        var high = piece.heightRange.upperBound
+        let solved: (low: CGFloat, high: CGFloat, clamped: Bool)
+        if !(slack(low) > ObstacleArt.clearance) {
+            solved = (low, low, true)
+        } else if !(slack(high) < ObstacleArt.clearance) {
+            solved = (high, high, true)
+        } else {
+            for _ in 0..<24 {
+                let middle = (low + high) / 2
+                if slack(middle) > ObstacleArt.clearance { low = middle } else { high = middle }
+            }
+            solved = (low, high, false)
+        }
+        if let key { solvedHeights[key] = solved }
+        return solved
+    }
+
+    private struct SizedFor: Hashable {
+        let art: ObjectIdentifier
+        let speed: CGFloat
+    }
+    /// Fifteen at most — five props, three tiers — and filled while the title
+    /// card is up (see `didMove`), since a solve takes a few milliseconds.
+    private var solvedHeights: [SizedFor: (low: CGFloat, high: CGFloat, clamped: Bool)] = [:]
+    private var solvedSizes: [SizedFor: (low: CGFloat, high: CGFloat, stretch: CGFloat, clamped: Bool)] = [:]
+
+    /// How much timing an obstacle of this size gives at this speed: the
     /// seconds between the earliest jump that clears it and the latest one that
     /// does. Negative where it stands taller than the jump goes, and
     /// `.greatestFiniteMagnitude` where its solid never reaches Benny at all.
     ///
-    /// Lifted out of `obstacleHeight` — which solves for the height that makes
+    /// Lifted out of `solvedSize` — which solves for the size that makes
     /// this equal `ObstacleArt.clearance` — so that the course audit can ask the
     /// same question of a spawn after the fact, with the game's own arithmetic
     /// rather than a copy of it. See `HitboxLab.auditCourses`.
-    func clearanceSlack(_ piece: ObstacleArt.Piece, height: CGFloat, at speed: CGFloat) -> TimeInterval {
-        switch clearanceWindow(piece, height: height, at: speed) {
+    func clearanceSlack(_ piece: ObstacleArt.Piece, size: CGSize, at speed: CGFloat) -> TimeInterval {
+        switch clearanceWindow(piece, size: size, at: speed) {
         case .clear: return .greatestFiniteMagnitude
         case .impossible: return -1
         case let .window(earliest, latest): return TimeInterval(latest - earliest)
         }
     }
 
-    /// When a jump has to leave the ground to clear an obstacle of this height
+    /// When a jump has to leave the ground to clear an obstacle of this size
     /// at this speed, as seconds either side of the moment the two would be
     /// standing on the same spot. Both numbers are negative: a jump is taken
     /// before the obstacle arrives, and `-latest` is the least lead that still
     /// works.
     ///
-    /// The whole of the arithmetic `obstacleHeight` solves against, and what
+    /// The whole of the arithmetic `solvedSize` solves against, and what
     /// the lab's course bot aims with — so the bot's timing is the game's own
     /// rather than a lead picked by hand that drifts wrong as the run speeds up.
     enum Clearance {
@@ -1112,73 +1225,101 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         case window(earliest: CGFloat, latest: CGFloat)
     }
 
-    func clearanceWindow(_ piece: ObstacleArt.Piece, height: CGFloat, at speed: CGFloat) -> Clearance {
-        let gravity = gravityAcceleration
+    /// **How the window is found.** By playing the jump out the way a hit is
+    /// judged (`obstacleUnderDog`): Benny in the pose on screen — each pose
+    /// `Layout.poseLag` behind its share of the flight — on the arc Box2D
+    /// actually flies (`Layout.physicsStep`), held to the obstacle's fitted
+    /// outline or its disc by his pose's outline, or to a plain box by his own.
+    /// Before he leaves the ground and once he is down again, it is his
+    /// standing box.
+    ///
+    /// At each moment of the flight the obstacle overlaps him over one stretch
+    /// of ground — where the line at his height crosses `HitTest.difference` of
+    /// the two shapes — and so rules out one stretch of leads. Taken a
+    /// millisecond apart, those stretches run together everywhere except where
+    /// the obstacle goes clean under him, and that gap is the window.
+    ///
+    /// It used to be worked out from boxes: Benny's unlifted and flat-bottomed,
+    /// the obstacle's solid traced point by point. That read the windows short
+    /// even while boxes judged a hit — the Hitbox Lab measured props sized for
+    /// 150ms at 185 on average — and once the outlines judged hits they ran to
+    /// 249, furthest on the props whose drawings sit deepest inside their
+    /// boxes. So the props stopped being equally hard, and the game came out
+    /// about a third easier than the build before it.
+    func clearanceWindow(_ piece: ObstacleArt.Piece, size: CGSize, at speed: CGFloat) -> Clearance {
+        let flight = airtime
         let launch = launchVelocity
-        let dogSolid = Layout.dogSize.width * DogArt.bodyWidthFraction
-        // Obstacles sink further into the turf than Benny's paws do, so their
-        // feet start below his — that much of their height he never has to
-        // clear.
-        let underfoot = piece.sink - Layout.dogPlantDepth
-        let aspect = piece.aspect
+        let gravity = gravityAcceleration
 
-        /// Enough to trace a curve without the sampling itself costing timing.
-        /// At this count the widest solid in the game is read every couple of
-        /// units, which is worth well under a millisecond of window.
-        let samples = 96
+        // The obstacle, x from its centre and y up from Benny's paw line, which
+        // sits `dogPlantDepth` below the turf it stands on. Missing art is the
+        // plain block `makeObstacle` draws in its place.
+        let up = Layout.dogPlantDepth
+        let solid = Self.solid(of: piece, size: size)
+            ?? .box(CGRect(x: -size.width / 2, y: 0, width: size.width, height: size.height))
+        let plain: Bool
+        if case .box = solid { plain = true } else { plain = false }
 
-        do {
-            // Half the ground over which the solid, grown by Benny's own box,
-            // can touch him at all — exactly, so the end samples land on the
-            // edge rather than inside it.
-            let span = piece.solid.reach(height: height, aspect: aspect, dogWidth: dogSolid)
-            var earliest = -CGFloat.greatestFiniteMagnitude
-            var latest = CGFloat.greatestFiniteMagnitude
-            var touches = false
-            for step in 0...samples {
-                let gap = -span + 2 * span * CGFloat(step) / CGFloat(samples)
-                let need = piece.solid.clearance(
-                    at: gap, height: height, aspect: aspect, dogWidth: dogSolid
-                ) - underfoot
-                guard need > 0 else { continue }
-                touches = true
-                let remaining = launch * launch - 2 * gravity * need
-                guard remaining > 0 else { return .impossible }  // taller than the jump goes
-                // He is above `need` from `rising` to `falling` after launch, so
-                // to be above it when this point arrives he must have launched
-                // somewhere in between.
-                let rising = (launch - sqrt(remaining)) / gravity
-                let falling = (launch + sqrt(remaining)) / gravity
-                let arrives = -gap / speed
-                latest = min(latest, arrives - rising)
-                earliest = max(earliest, arrives - falling)
+        // For one shape of Benny's, the stretch of ground over which the
+        // obstacle overlaps him with his paws `y` up — or nil where it can't.
+        func sweep(_ shape: [CGPoint]) -> (CGFloat) -> (lower: CGFloat, upper: CGFloat)? {
+            switch solid {
+            case let .box(rect):
+                let gaps = HitTest.difference(shape, HitTest.corners(of: rect.offsetBy(dx: 0, dy: up)))
+                return { HitTest.chord(of: gaps, at: -$0) }
+            case let .polygon(points):
+                let gaps = HitTest.difference(shape, points.map { CGPoint(x: $0.x, y: $0.y + up) })
+                return { HitTest.chord(of: gaps, at: -$0) }
+            case let .disc(centre, radius):
+                let gaps = HitTest.moved(shape, by: CGPoint(x: -centre.x, y: -centre.y - up))
+                return { HitTest.chord(of: gaps, grownBy: radius, at: -$0) }
             }
-            guard touches else { return .clear }
-            return .window(earliest: earliest, latest: latest)
-        }
-    }
-
-    private func obstacleHeight(_ piece: ObstacleArt.Piece, at speed: CGFloat) -> CGFloat {
-        func slack(_ height: CGFloat) -> TimeInterval {
-            clearanceSlack(piece, height: height, at: speed)
         }
 
-        var low = piece.heightRange.lowerBound
-        var high = piece.heightRange.upperBound
-        guard slack(low) > ObstacleArt.clearance else { return low }
-        guard slack(high) < ObstacleArt.clearance else { return high }
-        for _ in 0..<24 {
-            let middle = (low + high) / 2
-            if slack(middle) > ObstacleArt.clearance { low = middle } else { high = middle }
+        let dog = Layout.dogSize
+        let standing = sweep(HitTest.corners(of: Self.dogSolid(ducked: false, lift: 0)))
+        let poses = DogArt.jumpFrames.indices.map { i in
+            sweep(!plain && i < Self.jumpOutlines.count
+                ? Self.jumpOutlines[i].map { CGPoint(x: $0.x * dog.width, y: $0.y * dog.height) }
+                : HitTest.corners(of: Self.dogSolid(ducked: false, lift: DogArt.jumpLift(i))))
+        }
+        var starts: [CGFloat] = [0]
+        for share in Self.jumpPoseShares { starts.append(starts[starts.count - 1] + flight * share) }
+
+        // Every lead that ends in a hit, as stretches of the obstacle's
+        // distance ahead of him at the moment he jumps.
+        var ruledOut: [(lower: CGFloat, upper: CGFloat)] = []
+        // Standing as he leaves the ground: nothing may be on him already.
+        if let hit = standing(0) { ruledOut.append(hit) }
+        let step: CGFloat = 1.0 / 1000
+        var pose = 0
+        var t = step
+        while t < flight {
+            let shown = t - CGFloat(Layout.poseLag)
+            while pose < poses.count - 1, shown >= starts[pose + 1] { pose += 1 }
+            let paws = max(0, launch * t - gravity * t * (t + CGFloat(Layout.physicsStep)) / 2)
+            if let hit = poses.isEmpty ? standing(paws) : poses[pose](paws) {
+                ruledOut.append((hit.lower + speed * t, hit.upper + speed * t))
+            }
+            t += step
+        }
+        // Down again and running, so whatever is still to come by then is a hit.
+        if let hit = standing(0) {
+            ruledOut.append((hit.lower + speed * flight, .greatestFiniteMagnitude))
         }
 
-        #if DEBUG
-        let jitter = HitboxLab.isActive
-            ? 0 : CGFloat.random(in: -ObstacleArt.heightJitter...ObstacleArt.heightJitter, using: &dice)
-        #else
-        let jitter = CGFloat.random(in: -ObstacleArt.heightJitter...ObstacleArt.heightJitter, using: &dice)
-        #endif
-        return min(high, max(piece.heightRange.lowerBound, low * (1 + jitter)))
+        guard !ruledOut.isEmpty else { return .clear }
+        ruledOut.sort { $0.lower < $1.lower }
+        var reach = ruledOut[0].upper
+        var widest: (near: CGFloat, far: CGFloat)?
+        for stretch in ruledOut.dropFirst() {
+            if stretch.lower > reach, stretch.lower - reach > (widest.map { $0.far - $0.near } ?? 0) {
+                widest = (reach, stretch.lower)
+            }
+            reach = max(reach, stretch.upper)
+        }
+        guard let widest else { return .impossible }
+        return .window(earliest: -widest.far / speed, latest: -widest.near / speed)
     }
 
     /// Squash and stretch. Cheap, and it does more for the cartoon feel than any
@@ -1332,7 +1473,7 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     @discardableResult
     private func spawn(_ verb: Verb, at x: CGFloat) -> Spawned {
         let piece: ObstacleArt.Piece
-        let height: CGFloat
+        let size: CGSize
         switch verb {
         case .duck:
             // The bench is the only one of these for a while yet. The hint that
@@ -1362,7 +1503,7 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
             // Not sized from the speed, unlike the jumps: a duck piece's height
             // *is* the mechanic — derived from `duckClearance` so that sliding
             // works and standing doesn't — so there is nothing to solve for.
-            height = piece.heightRange.lowerBound
+            size = piece.size(height: piece.heightRange.lowerBound)
             if !hasSpawnedLowObstacle {
                 hasSpawnedLowObstacle = true
                 onFirstLowObstacle?()
@@ -1372,10 +1513,11 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
             // Sized for the tier the world has reached rather than for the
             // speed it is actually doing — see `ObstacleArt.sizeTiers` for why
             // it is quantised, and quantised downwards.
-            height = obstacleHeight(piece, at: ObstacleArt.tier(for: gameSpeed))
+            size = obstacleSize(piece, at: ObstacleArt.tier(for: gameSpeed))
         }
+        let height = size.height
 
-        let node = makeObstacle(piece, height: height)
+        let node = makeObstacle(piece, size: size)
         #if DEBUG
         note("spawn \(Self.labName(of: piece))")
         #else
@@ -1386,14 +1528,14 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         node.name = "obstacle"
         #if DEBUG
         if labLogsSpawns {
-            let slack = clearanceSlack(piece, height: height, at: gameSpeed)
+            let slack = clearanceSlack(piece, size: size, at: gameSpeed)
             labSpawns.append(LabSpawn(
                 verb: verb == .duck ? "duck" : "jump",
                 piece: Self.labName(of: piece),
                 score: score,
                 speed: Double(gameSpeed),
                 x: Double(x),
-                width: Double(piece.size(height: height).width),
+                width: Double(size.width),
                 height: Double(height),
                 scroll: labScroll,
                 slack: slack.isFinite ? slack : 99,
@@ -1406,18 +1548,19 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
             "labVerb": verb == .duck ? "duck" : "jump",
             "labPiece": Self.labName(of: piece),
             "labHeight": height,
-            "labWidth": piece.size(height: height).width,
+            "labWidth": size.width,
             "labId": Self.labNextId,
             // Half the solid, which is what Benny actually collides with — the
             // drawing is wider, and timing a slide against the drawing starts
             // it earlier than it needs to be and runs it out before the piece
             // has gone by.
-            "labSolidHalf": piece.solid.reach(height: height, aspect: piece.aspect, dogWidth: 0),
+            "labSolidHalf": piece.solid.reach(height: height, aspect: piece.aspect, dogWidth: 0)
+                + piece.extraLength(of: size) / 2,
         ])
         Self.labNextId += 1
         // The middle of the window this one actually allows, in seconds of
         // lead — see `clearanceWindow`. The bot jumps on it.
-        if case let .window(earliest, latest) = clearanceWindow(piece, height: height, at: gameSpeed) {
+        if case let .window(earliest, latest) = clearanceWindow(piece, size: size, at: gameSpeed) {
             node.userData?["labLead"] = -(earliest + latest) / 2
             node.userData?["labLeadLo"] = -latest
             node.userData?["labLeadHi"] = -earliest
@@ -1426,7 +1569,7 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         addChild(node)
         return Spawned(
             node: node,
-            width: piece.size(height: height).width,
+            width: size.width,
             clearHeight: verb == .jump
                 ? height * piece.solid.topPerHeight - (piece.sink - Layout.dogPlantDepth)
                 : 0
@@ -1701,16 +1844,16 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         ]
     }
 
-    /// One of the painted jump obstacles, at a random height within its own
-    /// range, standing on the turf with its physics box hugging the solid part
-    /// of the drawing.
+    /// One of the painted obstacles, drawn at `size` — longer than its own
+    /// aspect where a faster tier has asked for length (see `drawing`) —
+    /// standing on the turf with its physics box hugging the solid part of the
+    /// drawing.
     ///
     /// The node's origin is on the ground line rather than at the middle of the
     /// sprite, so `spawnObstacle` can stand every obstacle at `Layout.groundTop`
     /// without knowing how tall this one came out.
-    private func makeObstacle(_ piece: ObstacleArt.Piece, height: CGFloat) -> SKNode {
+    private func makeObstacle(_ piece: ObstacleArt.Piece, size: CGSize) -> SKNode {
         let node = SKNode()
-        let size = piece.size(height: height)
 
         // On the node, so it travels and is removed with the obstacle rather
         // than having to be tracked separately. At the drawing's own foot,
@@ -1722,10 +1865,7 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         let body: SKPhysicsBody
 
         if let texture = piece.texture {
-            let sprite = SKSpriteNode(texture: texture, size: size)
-            sprite.anchorPoint = CGPoint(x: 0.5, y: 0)
-            sprite.position = CGPoint(x: 0, y: -piece.sink)
-            node.addChild(sprite)
+            for sprite in Self.drawing(of: piece, texture: texture, size: size) { node.addChild(sprite) }
 
             for overlay in piece.overlays { stand(overlay, on: node, size: size, sink: piece.sink) }
             for hang in piece.hangs { hangFromDrawing(hang, on: node, size: size, sink: piece.sink) }
@@ -1735,16 +1875,26 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
             case let .box(width, height, base):
                 let shape = CGSize(width: size.width * width, height: size.height * height)
                 let centre = CGPoint(x: x, y: size.height * (base + height / 2) - piece.sink)
+                // The body stays the box: it is only ever a contact, never a
+                // collision, and the hit itself is judged against the outline
+                // in `obstacleUnderDog`.
                 body = SKPhysicsBody(rectangleOf: shape, center: centre)
-                node.solid = .box(CGRect(x: centre.x - shape.width / 2,
-                                         y: centre.y - shape.height / 2,
-                                         width: shape.width, height: shape.height))
             case let .disc(radius, centre):
-                let r = size.height * radius
-                let middle = CGPoint(x: x, y: size.height * centre - piece.sink)
-                body = SKPhysicsBody(circleOfRadius: r, center: middle)
-                node.solid = .disc(centre: middle, radius: r)
+                if let crown = piece.outlinePoints(size: size) {
+                    // Drawn longer, it is no longer a circle. The body is only a
+                    // contact — the hit is judged against `solid` — so the box
+                    // round the stretched crown does.
+                    let xs = crown.map(\.x), ys = crown.map(\.y)
+                    let (left, right) = (xs.min() ?? 0, xs.max() ?? 0)
+                    let (bottom, top) = (ys.min() ?? 0, ys.max() ?? 0)
+                    body = SKPhysicsBody(rectangleOf: CGSize(width: right - left, height: top - bottom),
+                                         center: CGPoint(x: (left + right) / 2, y: (bottom + top) / 2))
+                } else {
+                    let middle = CGPoint(x: x, y: size.height * centre - piece.sink)
+                    body = SKPhysicsBody(circleOfRadius: size.height * radius, center: middle)
+                }
             }
+            node.solid = Self.solid(of: piece, size: size)
         } else {
             // Missing art. A plain block keeps the game playable and obvious
             // rather than putting an invisible obstacle in Benny's way.
@@ -1764,6 +1914,75 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
 
         node.physicsBody = Self.obstacleBody(body)
         return node
+    }
+
+    /// The drawing at `size`, stood with its foot `sink` below the node's
+    /// origin: one sprite where it is drawn at its own aspect, and three where
+    /// it is drawn longer — the ends either side of `stretchBand` at their
+    /// painted width and the band itself taking up the rest, cut from the one
+    /// texture the way the cliff's pit is (`makeCliffPit`). The outline is drawn
+    /// longer the same way (`ObstacleArt.Piece.outlinePoints`), so what Benny
+    /// is held to is still what he sees.
+    ///
+    /// The band goes in first and reaches `Layout.seamOverlap` under each end,
+    /// carrying on into the end's own paint at the band's scale, and the ends
+    /// are drawn over it. Laid exactly edge to edge, the slices would each
+    /// antialias into the pixel they share and leave a hairline of sky between
+    /// them, for the reason the backdrop's strips overlap.
+    private static func drawing(of piece: ObstacleArt.Piece, texture: SKTexture, size: CGSize) -> [SKSpriteNode] {
+        let extra = piece.extraLength(of: size)
+        guard extra > 0, let band = piece.stretchBand else {
+            let sprite = SKSpriteNode(texture: texture, size: size)
+            sprite.anchorPoint = CGPoint(x: 0.5, y: 0)
+            sprite.position = CGPoint(x: 0, y: -piece.sink)
+            return [sprite]
+        }
+        let painted = size.width - extra
+        // The band's ends across the texture, from its left edge, and how wide
+        // each slice is drawn.
+        let cuts: [CGFloat] = [0, band.lowerBound + 0.5, band.upperBound + 0.5, 1]
+        let widths = [cuts[1] * painted, (cuts[2] - cuts[1]) * painted + extra, (1 - cuts[2]) * painted]
+        let left = -size.width / 2
+
+        func slice(from u: CGFloat, to v: CGFloat, at x: CGFloat, width: CGFloat) -> SKSpriteNode {
+            let part = SKTexture(rect: CGRect(x: u, y: 0, width: v - u, height: 1), in: texture)
+            let sprite = SKSpriteNode(texture: part, size: CGSize(width: width, height: size.height))
+            sprite.anchorPoint = CGPoint(x: 0, y: 0)
+            sprite.position = CGPoint(x: x, y: -piece.sink)
+            return sprite
+        }
+
+        // A unit of the band, drawn, is this much of the texture across.
+        let perUnit = (cuts[2] - cuts[1]) / widths[1]
+        let under = widths[0] > 0 ? Layout.seamOverlap : 0
+        let over = widths[2] > 0 ? Layout.seamOverlap : 0
+        var sprites = [slice(from: cuts[1] - under * perUnit, to: cuts[2] + over * perUnit,
+                             at: left + widths[0] - under, width: widths[1] + under + over)]
+        if widths[0] > 0 { sprites.append(slice(from: 0, to: cuts[1], at: left, width: widths[0])) }
+        if widths[2] > 0 {
+            sprites.append(slice(from: cuts[2], to: 1, at: left + widths[0] + widths[1], width: widths[2]))
+        }
+        return sprites
+    }
+
+    /// What `obstacleUnderDog` holds Benny to on a piece drawn at `size`, in its
+    /// node's coordinates: the fitted outline where the piece has one, its disc,
+    /// or its box — a disc drawn longer being an outline too. Nil without art —
+    /// the block drawn instead is judged by its physics body alone.
+    static func solid(of piece: ObstacleArt.Piece, size: CGSize) -> ObstacleSolid? {
+        guard piece.texture != nil else { return nil }
+        if let outline = piece.outlinePoints(size: size) { return .polygon(outline) }
+        let x = size.width * piece.offsetXFraction
+        switch piece.solid {
+        case let .box(width, height, base):
+            let shape = CGSize(width: size.width * width, height: size.height * height)
+            let centre = CGPoint(x: x, y: size.height * (base + height / 2) - piece.sink)
+            return .box(CGRect(x: centre.x - shape.width / 2, y: centre.y - shape.height / 2,
+                               width: shape.width, height: shape.height))
+        case let .disc(radius, centre):
+            return .disc(centre: CGPoint(x: x, y: size.height * centre - piece.sink),
+                         radius: size.height * radius)
+        }
     }
 
     /// Stands a dog on its bench and sets it breathing.
@@ -2895,12 +3114,14 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         camera.addChild(sky)
         highSky = sky
 
-        // Centred on the camera, since that is where its origin now is.
-        let size = CGSize(width: SkyArt.tileWidth, height: SkyArt.height)
+        // Centred on the camera, since that is where its origin now is. Drawn a
+        // shade wider than the stride they are laid at, for the reason
+        // `Layout.seamOverlap` gives — the running game's backdrop does the same.
+        let size = CGSize(width: SkyArt.tileWidth + Layout.seamOverlap, height: SkyArt.height)
         for index in 0..<SkyArt.stripCount {
             let strip = SKSpriteNode(texture: texture, size: size)
             strip.anchorPoint = .zero
-            strip.position = CGPoint(x: CGFloat(index) * size.width - Layout.sceneSize.width / 2,
+            strip.position = CGPoint(x: CGFloat(index) * SkyArt.tileWidth - Layout.sceneSize.width / 2,
                                      y: -size.height / 2)
             sky.addChild(strip)
             drift(strip, speed: SkyArt.speed, width: SkyArt.tileWidth)
@@ -3145,75 +3366,145 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     /// Benny's solid, in scene coordinates — built the way `makeDogPhysics`
     /// builds the body itself, from the same two pieces of state that chose it.
     private var dogSolidRect: CGRect {
+        Self.dogSolid(ducked: isSliding, lift: dogBodyLift)
+            .offsetBy(dx: dog.position.x, dy: dog.position.y - Layout.dogSize.height / 2)
+    }
+
+    /// The same box with x from Benny's centre and y up from his paw line.
+    private static func dogSolid(ducked: Bool, lift: CGFloat) -> CGRect {
         let size = Layout.dogSize
         let give = DogArt.forgivenessFraction
-        let ducked = isSliding
-        let lift = dogBodyLift
         let width = size.width
             * ((ducked ? DogArt.slideWidthFraction : DogArt.bodyWidthFraction) - give)
         let height = size.height
             * ((ducked ? DogArt.slideHeightFraction : DogArt.bodyHeightFraction) - lift)
-        let cx = dog.position.x
-            + size.width * ((ducked ? DogArt.slideOffsetXFraction : DogArt.bodyOffsetXFraction) - give / 2)
-        let cy = dog.position.y + (height - size.height) / 2 + size.height * lift
-        return CGRect(x: cx - width / 2, y: cy - height / 2, width: width, height: height)
+        let cx = size.width * ((ducked ? DogArt.slideOffsetXFraction : DogArt.bodyOffsetXFraction) - give / 2)
+        return CGRect(x: cx - width / 2, y: size.height * lift, width: width, height: height)
     }
 
-    /// Whether `other` is genuinely under Benny's solid right now.
+    /// The outline that decides whether Benny hits a jump prop, in scene
+    /// coordinates.
     ///
-    /// A contact can be reported when the two are not touching at all. The way
-    /// in is a long frame: the world is stepped in `update` and Benny in the
-    /// physics step after it, and the jump arc swaps the box his pose wears in
-    /// between — so a frame that runs long can report a contact with better
-    /// than five points of daylight still between the boxes. The Hitbox Lab
-    /// measures exactly that, and a player hit by it sees Benny stop in clear
-    /// air short of the obstacle.
-    ///
-    /// Asked of the physics world rather than of the obstacle's own numbers:
-    /// the same bodies that decide a collision decide this, and nothing has to
-    /// be recorded on the node. The test is deliberately one-sided — it can
-    /// only ever reject a contact whose boxes verifiably do not meet, so it can
-    /// never invent a death. It replaced a guard that ignored any contact on a
-    /// frame longer than 50ms, which on a device running honestly at 15fps
-    /// would have made Benny immortal.
-    private func dogSolidTouches(_ other: SKPhysicsBody) -> Bool {
-        // Only an obstacle built by `makeObstacle` carries its solid. Anything
-        // else — the placeholder block, a shape the lab stood up by hand — is
-        // taken at the physics engine's word.
-        guard let node = other.node, let solid = node.solid else { return true }
-        let box = dogSolidRect
+    /// In the air it follows the drawing. Each jump pose has its own outline in
+    /// `HitShapes.jump`: his body box for that pose, cut down to the drawing
+    /// inside it. The box alone had corners of empty air — a landing pose tucks
+    /// the hind legs under him — and two such corners meeting a prop's could
+    /// end a run with the drawings a visible 15pt apart. Chosen by the texture
+    /// he is showing, not by any state kept here, so it can never disagree with
+    /// the picture. Running, sliding, or with no art loaded, it is the box his
+    /// body wears, exactly as before. Never wider than that box: each outline
+    /// is cut from the box of the pose it belongs to.
+    private var dogHitOutline: [CGPoint] {
+        if !isSliding,
+           let sprite = dog.childNode(withName: "body") as? SKSpriteNode,
+           let texture = sprite.texture,
+           let pose = DogArt.jumpFrames.firstIndex(where: { $0 === texture }),
+           pose < Self.jumpOutlines.count {
+            let size = Layout.dogSize
+            let paw = dog.position.y - size.height / 2
+            return Self.jumpOutlines[pose].map {
+                CGPoint(x: dog.position.x + $0.x * size.width, y: paw + $0.y * size.height)
+            }
+        }
+        return dogHitBox
+    }
+
+    /// Benny's box as `HitTest` takes shapes, in scene coordinates: what he is
+    /// held to by a duck piece, whatever pose he is in — see `obstacleUnderDog`.
+    private var dogHitBox: [CGPoint] { HitTest.corners(of: dogSolidRect) }
+
+    /// `HitShapes.jump` as points: fractions of `Layout.dogSize`, x from
+    /// Benny's centre and y up from his paw line.
+    private static let jumpOutlines: [[CGPoint]] = HitShapes.jump.map { flat in
+        stride(from: 0, to: flat.count - 1, by: 2).map { CGPoint(x: flat[$0], y: flat[$0 + 1]) }
+    }
+
+    /// Whether Benny's outline overlaps an obstacle's solid, the solid being
+    /// in the coordinates of a node at `position`.
+    private static func touches(_ outline: [CGPoint], _ solid: ObstacleSolid, at position: CGPoint) -> Bool {
         switch solid {
         case let .box(rect):
-            let there = rect.offsetBy(dx: node.position.x, dy: node.position.y)
-            return box.intersects(there)
+            return HitTest.overlaps(outline, HitTest.corners(of: rect.offsetBy(dx: position.x, dy: position.y)))
+        case let .polygon(points):
+            return HitTest.overlaps(outline, HitTest.moved(points, by: position))
         case let .disc(centre, radius):
-            let cx = centre.x + node.position.x
-            let cy = centre.y + node.position.y
-            // The closest point of Benny's box to the circle's middle.
-            let nx = min(max(cx, box.minX), box.maxX)
-            let ny = min(max(cy, box.minY), box.maxY)
-            let dx = cx - nx, dy = cy - ny
-            return dx * dx + dy * dy <= radius * radius
+            return HitTest.overlaps(outline, disc: CGPoint(x: centre.x + position.x, y: centre.y + position.y),
+                                    radius: radius)
         }
     }
 
-    /// An obstacle contact reported this step, waiting to be judged once the
-    /// nodes have caught up with the bodies — see `didBegin`.
+    /// The obstacle Benny is inside right now, if any.
+    ///
+    /// Asked every frame, of every obstacle near him, once physics has moved
+    /// him and `update` has moved the world — so it sees exactly what this
+    /// frame will draw. It used to be asked only on the frame a contact began,
+    /// which left two holes. The contact comes from Box2D's boxes, which touch
+    /// a few points early and a frame late; and once a contact had been looked
+    /// at and turned down, nothing looked again while it lasted, so a real hit
+    /// that followed in the same contact went unjudged. Asking every frame
+    /// needs neither: the contact no longer decides anything for an obstacle
+    /// with a measured solid.
+    ///
+    /// Against a jump prop — fitted to its drawing (`HitShapes`), or the
+    /// bush's disc, which is a fit of its crown — Benny is held to the outline
+    /// of his own drawing, so a hit is the two drawings meeting; each outline
+    /// sits inside the box it replaced, so that never invents a death the old
+    /// boxes wouldn't have had. Against a plain box he is held to his box, as
+    /// before. The plain boxes are the duck pieces', and they are shorthands
+    /// that only hold for a dog going under them: the bench's and the
+    /// swingset's legs carry no physics, the swingset's box takes in the air
+    /// between its seats, and the dogs sitting on the second bench carry none
+    /// either. Judged by his drawing, a jump at the top speeds clears the
+    /// bench's box — with 97ms in hand at the very top — and passes straight
+    /// through those dogs. Box against box it never does, which keeps both
+    /// pieces what `ObstacleArt` says they are: ducked, at every speed.
+    private func obstacleUnderDog() -> SKNode? {
+        // Only while he is in the run, the one time a contact could ever have
+        // come: hidden and pinned through the intro and the launch clip, and
+        // gone altogether in flight, he is a drawing, not something to hit.
+        guard dog.parent != nil, !dog.isHidden, dog.physicsBody?.isDynamic == true else { return nil }
+        let outline = dogHitOutline
+        let box = dogSolidRect
+        let corners = HitTest.corners(of: box)
+        var found: SKNode?
+        enumerateChildNodes(withName: "obstacle") { node, stop in
+            guard let solid = node.solid else { return }
+            // The box is the widest he is ever held to, so it does for the
+            // first cut whichever he is held to here.
+            let reach = solid.xRange
+            guard node.position.x + reach.upperBound > box.minX,
+                  node.position.x + reach.lowerBound < box.maxX else { return }
+            let benny: [CGPoint]
+            if case .box = solid { benny = corners } else { benny = outline }
+            if Self.touches(benny, solid, at: node.position) {
+                found = node
+                stop.pointee = true
+            }
+        }
+        return found
+    }
+
+    /// An obstacle contact with nothing measured to judge it by — the plain
+    /// block that stands in for missing art, or a shape the lab stood up by
+    /// hand — waiting for `didSimulatePhysics`, which takes it at the physics
+    /// engine's word as every contact once was.
     private var pendingObstacle: SKPhysicsBody?
 
     override func didSimulatePhysics() {
-        guard let other = pendingObstacle else { return }
+        let unmeasured = pendingObstacle
         pendingObstacle = nil
         guard !isGameOver else { return }
-        guard dogSolidTouches(other) else {
-            note("contact ignored: the boxes are not overlapping")
-            return
+        if let unmeasured {
+            crash(into: unmeasured.node)
+        } else if let obstacle = obstacleUnderDog() {
+            crash(into: obstacle)
         }
+    }
+
+    private func crash(into obstacle: SKNode?) {
         #if DEBUG
         if let lab = HitboxLab.shared, lab.observeObstacleHit() { return }
-        #endif
-        #if DEBUG
-        note("crash into \((other.node?.userData?["labPiece"] as? String) ?? "obstacle")")
+        note("crash into \((obstacle?.userData?["labPiece"] as? String) ?? "obstacle")")
         #endif
         endGame()
     }
@@ -3221,17 +3512,19 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     func didBegin(_ contact: SKPhysicsContact) {
         let categories = contact.bodyA.categoryBitMask | contact.bodyB.categoryBitMask
 
-        // Hitting an obstacle is settled in `didSimulatePhysics`, not here.
+        // Hitting an obstacle is settled in `didSimulatePhysics`, not here —
+        // see `obstacleUnderDog`, which asks every frame and needs no contact.
         //
         // Inside a contact callback the scene is mid-step: the bodies have
         // moved but the nodes have not been written back yet, so `dog.position`
-        // is still last frame's. Benny climbs about 7pt a frame, so a box built
-        // from it sits a frame low — far enough to overlap an obstacle he has
-        // in fact already cleared, which is the very thing the check exists to
-        // catch. One line later, in `didSimulatePhysics`, the nodes agree with
-        // the bodies and the same question gets the right answer.
+        // is still last frame's. Benny climbs about 7pt a frame, so anything
+        // built from it sits a frame low — far enough to overlap an obstacle he
+        // has in fact already cleared. Only an obstacle with no measured solid
+        // is passed on from here, to be taken at the engine's word.
         if categories == (PhysicsCategory.dog | PhysicsCategory.obstacle) {
-            pendingObstacle = obstacleBody(in: contact)
+            if let body = obstacleBody(in: contact), body.node?.solid == nil {
+                pendingObstacle = body
+            }
             return
         }
 
@@ -3674,14 +3967,14 @@ extension GameScene {
     /// which is what `labSlide` is for.
     func labSwipeDown() { swipedDown() }
 
-    func labHeight(_ piece: ObstacleArt.Piece, tier: CGFloat) -> CGFloat {
-        obstacleHeight(piece, at: tier)
+    func labSize(_ piece: ObstacleArt.Piece, tier: CGFloat) -> CGSize {
+        obstacleSize(piece, at: tier)
     }
 
     /// Stands an obstacle up exactly as `spawn` does, centred at `centreX`.
     @discardableResult
-    func labPlace(_ piece: ObstacleArt.Piece, height: CGFloat, centreX: CGFloat) -> SKNode {
-        let node = makeObstacle(piece, height: height)
+    func labPlace(_ piece: ObstacleArt.Piece, size: CGSize, centreX: CGFloat) -> SKNode {
+        let node = makeObstacle(piece, size: size)
         node.position = CGPoint(x: centreX, y: Layout.groundTop)
         node.zPosition = 8
         node.name = "obstacle"
@@ -3703,12 +3996,12 @@ extension GameScene {
     }
 
     /// The game's own spacing for a duck-then-jump pair.
-    func labPairSeparation(lead: ObstacleArt.Piece, leadHeight: CGFloat,
-                           follower: ObstacleArt.Piece, followerHeight: CGFloat) -> CGFloat {
-        let first = Spawned(node: SKNode(), width: lead.size(height: leadHeight).width, clearHeight: 0)
+    func labPairSeparation(lead: ObstacleArt.Piece, leadSize: CGSize,
+                           follower: ObstacleArt.Piece, followerSize: CGSize) -> CGFloat {
+        let first = Spawned(node: SKNode(), width: leadSize.width, clearHeight: 0)
         let second = Spawned(
-            node: SKNode(), width: follower.size(height: followerHeight).width,
-            clearHeight: followerHeight * follower.solid.topPerHeight - (follower.sink - Layout.dogPlantDepth)
+            node: SKNode(), width: followerSize.width,
+            clearHeight: followerSize.height * follower.solid.topPerHeight - (follower.sink - Layout.dogPlantDepth)
         )
         return pairSeparation(from: first, to: second)
     }
@@ -3722,6 +4015,13 @@ extension GameScene {
         if let i = DogArt.frames.firstIndex(where: { $0 === texture }) { return "run_\(i)" }
         return "?"
     }
+
+    /// The outline the game judges hits on jump props with this frame, in
+    /// scene coordinates.
+    var labHitOutline: [CGPoint] { dogHitOutline }
+
+    /// The box it judges hits on duck pieces with — see `obstacleUnderDog`.
+    var labHitBox: [CGPoint] { dogHitBox }
 
     /// Benny's physics box as the physics world actually has it, found by
     /// probing points rather than by reading how the box was built.

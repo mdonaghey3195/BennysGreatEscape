@@ -10,9 +10,10 @@ works out the timing each obstacle gives (timing_model.py), and checks three
 things:
 
 * Safety rules that must always hold: the box lifts fit the jump frames and
-  stay inside the body, the ducked box fits under every bench, every jump prop
-  and slide leaves at least 130 ms of timing, cliffs are clearable, the spawn
-  interval never undercuts a jump.
+  stay inside the body, every hit outline is convex, inside the box it was cut
+  from and current with the art (fit_shapes.py), the ducked box fits under
+  every bench, every jump prop and slide leaves at least 130 ms of timing,
+  cliffs are clearable, the spawn interval never undercuts a jump.
 * The baseline: any change to a hitbox number fails until hitbox-baseline.json
   is updated in the same commit. A timing window that shrank by more than one
   frame of travel is called out, since that is what a player feels.
@@ -29,8 +30,9 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-from hitbox_source import SourceError, load_world, JUMP_PIECES, DUCK_PIECES  # noqa: E402
+from hitbox_source import APP, SourceError, load_world, JUMP_PIECES, DUCK_PIECES  # noqa: E402
 from timing_model import report  # noqa: E402
+import fit_shapes  # noqa: E402
 
 BASELINE = os.path.join(HERE, 'hitbox-baseline.json')
 ROOT = os.path.normpath(os.path.join(HERE, '..', '..'))
@@ -80,6 +82,8 @@ def safety(g, world, timing):
         g.ok(0 < v <= 1, f'DogArt.{f} is a fraction of the drawing', str(v))
     g.ok(c('DogArt.slideHeightFraction') < c('DogArt.bodyHeightFraction'), 'the slide box is lower than the standing box')
 
+    outlines(g, world)
+
     ducked, standing, clearance = timing['duckedTop'], timing['standingTop'], c('Layout.duckClearance')
     g.ok(ducked + DUCK_MARGIN <= clearance, 'the ducked box fits under duckClearance',
          f'ducked box top {ducked:.1f}pt, clearance {clearance:.1f}pt (needs {DUCK_MARGIN:.0f}pt spare)')
@@ -102,6 +106,8 @@ def safety(g, world, timing):
             g.warn(f"{key}: held at its smallest height ({row['height']}pt) and gives {row['solverSlackMs']:.0f} ms by the game's own measure, under ObstacleArt.clearance")
         if row['clampedHigh']:
             g.warn(f"{key}: held at its largest height ({row['height']}pt); easier than ObstacleArt.clearance asks")
+        if row.get('clampedStretch'):
+            g.warn(f"{key}: held at ObstacleArt.maxStretch ({row['stretch']}x its own length); easier than ObstacleArt.clearance asks")
     for key, row in timing['slides'].items():
         if ':' in key:
             continue
@@ -115,6 +121,58 @@ def safety(g, world, timing):
              f"{timing['spawnFloorVsAirtimeMs']:.0f} ms to spare")
     else:
         g.warn('spawn interval constants not found in GameScene.swift; skipped that check')
+
+
+def outline_problems(points, box):
+    """What is wrong with a hit outline, judged against the box it was cut from."""
+    problems = []
+    if not 3 <= len(points) <= 8:
+        problems.append(f'{len(points)} corners (3 to 8)')
+    n = len(points)
+    for i in range(n):
+        (ax, ay), (bx, by), (cx, cy) = points[i], points[(i + 1) % n], points[(i + 2) % n]
+        if (bx - ax) * (cy - by) - (by - ay) * (cx - bx) <= 0:
+            problems.append(f'not convex and counter-clockwise at corner {(i + 1) % n}')
+            break
+    x0, y0, x1, y1 = box
+    out = [f'({x:.4f}, {y:.4f})' for x, y in points
+           if not (x0 - 1e-4 <= x <= x1 + 1e-4 and y0 - 1e-4 <= y <= y1 + 1e-4)]
+    if out:
+        problems.append('outside its box at ' + ', '.join(out[:3]))
+    return problems
+
+
+def outlines(g, world):
+    """The fitted hit outlines: one per jump pose, each inside the box it was
+    cut from, and still what the art gives (fit_shapes.py)."""
+    c = world.const
+    jump = c('HitShapes.jump')
+    lifts = c('DogArt.jumpLifts')
+    g.ok(len(jump) == world.jump_frames, 'one hit outline per jump frame',
+         f'{len(jump)} outlines for {world.jump_frames} benny_jump images')
+    give = c('DogArt.forgivenessFraction')
+    wf, hf, off = c('DogArt.bodyWidthFraction'), c('DogArt.bodyHeightFraction'), c('DogArt.bodyOffsetXFraction')
+    for i, flat in enumerate(jump):
+        points = [(flat[k], flat[k + 1]) for k in range(0, len(flat) - 1, 2)]
+        lift = lifts[i] if i < len(lifts) else 0.0
+        problems = outline_problems(points, (off - wf / 2, lift, off + wf / 2 - give, hf))
+        g.ok(not problems, f'jump_{i}: the hit outline is a convex cut of its box', '; '.join(problems))
+    for name in JUMP_PIECES:
+        p = world.pieces[name]
+        points = p.outline_points()
+        if not points:
+            continue
+        s = p.solid
+        box = (p.offset_x - s['width'] / 2, s['base'], p.offset_x + s['width'] / 2, s['base'] + s['height'])
+        problems = outline_problems(points, box)
+        g.ok(not problems, f'{name}: the hit outline is a convex cut of its solid', '; '.join(problems))
+    try:
+        current = open(os.path.join(world.root, APP, fit_shapes.OUTPUT)).read()
+        fresh = fit_shapes.swift(fit_shapes.fit(world.root))
+        g.ok(current == fresh, f'{fit_shapes.OUTPUT} matches the art and the boxes',
+             'out of date: run python3 Tools/hitbox-lab/fit_shapes.py and commit the result')
+    except (SourceError, OSError) as e:
+        g.ok(False, f'{fit_shapes.OUTPUT} matches the art and the boxes', str(e))
 
 
 # --- Baseline -------------------------------------------------------------------
@@ -219,13 +277,15 @@ def markdown(g, timing, changes):
         lines.append('')
     if g.warnings:
         lines += ['### Warnings', ''] + [f'- {w}' for w in g.warnings] + ['']
-    lines += ['### Timing windows (model)', '', '| Prop @ tier | Height | Lead (pt) | Window |', '| --- | --- | --- | --- |']
+    lines += ['### Timing windows (model)', '', '| Prop @ tier | Height | Length | Lead (pt) | Window |',
+              '| --- | --- | --- | --- | --- |']
     for key, row in timing['jumps'].items():
         lead = f"{row['lo']:.1f}–{row['hi']:.1f}" if row['lo'] is not None else '—'
-        lines.append(f"| {key} | {row['height']:.1f} | {lead} | {row['ms']:.0f} ms |")
+        length = f"{row['length']:.1f}" + (f" (x{row['stretch']:.2f})" if row.get('stretch', 1) > 1 else '')
+        lines.append(f"| {key} | {row['height']:.1f} | {length} | {lead} | {row['ms']:.0f} ms |")
     for key, row in timing['slides'].items():
         if ':' not in key and row:
-            lines.append(f"| {key} (slide) | | {row['lo']:.1f}–{row['hi']:.1f} | {row['ms']:.0f} ms |")
+            lines.append(f"| {key} (slide) | | | {row['lo']:.1f}–{row['hi']:.1f} | {row['ms']:.0f} ms |")
     lines += ['', '_From the source alone: no frames, no Box2D skin, so windows run a little wider than the simulator measures._', '']
     return '\n'.join(lines)
 

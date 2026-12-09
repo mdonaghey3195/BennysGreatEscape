@@ -62,57 +62,9 @@ extension GameScene {
                 }
             }
 
-            /// How high Benny's feet have to be when the solid's centre is `gap`
-            /// away from his, or `nil` where it can't touch him at all.
-            ///
-            /// Everything about the shape that matters to a jump, in one function.
-            /// Both arguments and the result are in scene units, with `dogWidth`
-            /// the width of his own body box, because what he has to clear is
-            /// really the solid *grown by his own box* — slide a rectangle round a
-            /// shape and the swept outline is what its corner traces.
-            ///
-            /// For a box that outline is another box, so this is a step: get above
-            /// the top, stay there while the two overlap, and the width is the
-            /// solid's plus his.
-            ///
-            /// For a disc it is a box with rounded ends, and that rounding is the
-            /// whole reason this function exists. It used to report a disc as
-            /// `2 * radius` wide at every height — a rectangle round a circle — and
-            /// that is not what a jump meets. He crosses at the crown, which is the
-            /// narrow part; the shoulders curve away beneath him and he never has
-            /// to be above those at all. Sized as a rectangle, the bush came out
-            /// asking for 150ms of timing and actually giving 268, nearly twice
-            /// what every other obstacle allowed, and it was the one prop in the
-            /// game that felt like a gift.
-            /// Defined over `-reach ... +reach` and clamped inside it rather than
-            /// refusing at the edge. Deliberately: the caller samples the ends of
-            /// exactly that interval, and asking "is this gap within reach?" of a
-            /// number that *is* the reach is a coin toss on the last bit of the
-            /// mantissa. Losing that toss drops both end samples, and for a box the
-            /// ends are the only samples that decide anything — it read 14ms easier
-            /// than it was, on whichever props happened to round the wrong way.
-            func clearance(at gap: CGFloat, height: CGFloat, aspect: CGFloat,
-                           dogWidth: CGFloat) -> CGFloat {
-                let reach = max(0, gap.magnitude - dogWidth / 2)
-                switch self {
-                case let .box(_, boxHeight, base):
-                    return height * (base + boxHeight)
-                case let .disc(radius, centre):
-                    let r = height * radius
-                    // Flat across his own width, then the circle's own curve.
-                    return height * centre + max(0, r * r - reach * reach).squareRoot()
-                }
-            }
-
-            /// How far either side of centre this solid can touch Benny at all,
-            /// his own box included — the domain `clearance(at:)` is defined over.
-            ///
-            /// Exact rather than generous, which matters more than it sounds: a
-            /// box's profile is a step, and the step is the only place its window is
-            /// decided. Sample a span wider than the solid and the outermost sample
-            /// sits inboard of the real edge, so the box comes out easier than it
-            /// is — enough to disagree with the closed form this replaced. Landing
-            /// the end samples on the edge makes a box exact at any sample count.
+            /// How far either side of centre this solid reaches, plus half of
+            /// `dogWidth` — the ground over which it can touch a box that wide. The
+            /// lab's course bot times its slides against it with nought.
             func reach(height: CGFloat, aspect: CGFloat, dogWidth: CGFloat) -> CGFloat {
                 switch self {
                 case let .box(width, _, _): height * aspect * width / 2 + dogWidth / 2
@@ -206,17 +158,20 @@ extension GameScene {
 
             /// How big this piece is allowed to get — a clamp, not a choice.
             ///
-            /// The height itself comes from `obstacleHeight(_:at:)`, which solves
-            /// for one shared timing window; this only has to be wide enough to
-            /// hold every size the piece can take plus the `heightJitter` either
-            /// side, and no wider. Anything wider is a lie about what appears.
+            /// The height itself comes from `obstacleSize(_:at:)`, which solves
+            /// for one shared timing window; this only has to be wide enough for
+            /// that solve and the `heightJitter` either side, and no wider.
             ///
-            /// Which is now three sizes rather than one, since a prop is solved for
-            /// whichever of `ObstacleArt.sizeTiers` the world has reached — so each
-            /// of these spans from the smallest tier's jitter to the largest's, and
-            /// is correspondingly loose. It cannot catch a mis-set tier on its own;
-            /// `Art/CutJumpObstacles.swift` prints every tier against its clamp for
-            /// that.
+            /// Which is three sizes rather than one, since a prop is solved for
+            /// whichever of `ObstacleArt.sizeTiers` the world has reached — and at
+            /// each, the solve starts from the height-only answer, even where the
+            /// height drawn is only part of the way up to it (`heightShare`). So
+            /// each of these spans from the smallest tier's jitter to the largest
+            /// tier's height-only answer plus its jitter, and is correspondingly
+            /// loose. It cannot catch a mis-set tier on its own; the Hitbox Lab's
+            /// gate (`Tools/hitbox-lab/gate.py`) warns when a tier lands on its
+            /// clamp, and its table prints every tier's height and length. Set in
+            /// whole units.
             ///
             /// What they are *not* is the ranges this had before any of that, which
             /// were picked by hand and drawn from with `.random(in:)`. Those are
@@ -229,9 +184,11 @@ extension GameScene {
             /// bush and a box stopping at the log's cylinder both shed lethal empty
             /// air, so those two carry more height for the same demand.
             ///
-            /// Height is what's tuned; width follows the drawing's own aspect, so
-            /// re-cropped art can never come out stretched — and it is the width
-            /// that binds, since width comes along for the ride.
+            /// Height is what's tuned at the opening tier, and width follows the
+            /// drawing's own aspect there, so re-cropped art can never come out
+            /// stretched. A faster tier draws the prop longer too — see
+            /// `heightShare` — but only through `stretchBand`, so its ends keep
+            /// their painted shape.
             let heightRange: ClosedRange<CGFloat>
 
             /// The solid mass within the drawing.
@@ -248,6 +205,24 @@ extension GameScene {
             /// The log's cylinder sits right of centre, because its grass tuft
             /// spills further out to the left than the wood does.
             let offsetXFraction: CGFloat
+
+            /// The solid cut down to the drawing, from `HitShapes`: flat x, y
+            /// pairs, fractions of the drawing's size, x from its centre and y up
+            /// from its foot. This, not `solid`, is what a hit is judged against
+            /// when it's there; `solid` still sizes the physics body and every
+            /// clearance sum. Nil leaves the hit to `solid` alone.
+            var outline: [CGFloat]? = nil
+
+            /// The stretch of the drawing that may be drawn longer, as fractions
+            /// of its width from its centre, like `outline`: a run that only bark
+            /// or leaves cross, clear of the cut ends, the branch and the rounded
+            /// ends, which keep their painted shape. The stump's is its whole
+            /// width, having no ends to keep: it just comes out broader. Nil for a
+            /// piece that is only ever drawn at its own aspect.
+            ///
+            /// See `ObstacleArt.heightShare` for when a drawing is drawn longer,
+            /// and `GameScene.solvedSize` for by how much.
+            var stretchBand: ClosedRange<CGFloat>? = nil
 
             /// How far this drawing sinks below the turf line. Defaults to
             /// `Layout.obstacleSink`; the bench takes less, because its cast-iron
@@ -282,17 +257,100 @@ extension GameScene {
             }
 
             /// The 2:1 fallback only matters if the art is missing, in which case
-            /// the drawn block stands in for it.
-            func size(height: CGFloat) -> CGSize {
+            /// the drawn block stands in for it. `stretch` draws it that many
+            /// times as long as its own aspect makes it — see `stretchBand`.
+            func size(height: CGFloat, stretch: CGFloat = 1) -> CGSize {
                 guard let texel = texture?.size(), texel.height > 0 else {
-                    return CGSize(width: height * 2, height: height)
+                    return CGSize(width: height * 2 * stretch, height: height)
                 }
-                return CGSize(width: height * texel.width / texel.height, height: height)
+                return CGSize(width: height * texel.width / texel.height * stretch, height: height)
+            }
+
+            /// How much longer than its own aspect a drawing of `size` is drawn:
+            /// the length `stretchBand` takes up, nought for one drawn as painted.
+            func extraLength(of size: CGSize) -> CGFloat {
+                guard stretchBand != nil else { return 0 }
+                let extra = size.width - self.size(height: size.height).width
+                return extra > 0.01 ? extra : 0
+            }
+
+            /// `outline` in an obstacle node's own coordinates, for a drawing of
+            /// `size` stood with its foot `sink` below the node's origin, as
+            /// `makeObstacle` stands it — and drawn longer through `stretchBand`
+            /// where `size` is longer than the drawing's aspect, as the sprite is.
+            /// A disc drawn longer comes back as an outline too, traced round
+            /// its crown: stretched through the middle it is no longer a circle.
+            /// Nil without art, or for a disc or a plain box drawn as painted.
+            func outlinePoints(size: CGSize) -> [CGPoint]? {
+                guard texture != nil else { return nil }
+                let painted = self.size(height: size.height)
+                let extra = extraLength(of: size)
+                let points: [CGPoint]
+                if let outline, outline.count >= 6 {
+                    points = stride(from: 0, to: outline.count - 1, by: 2).map {
+                        CGPoint(x: outline[$0] * painted.width, y: outline[$0 + 1] * painted.height - sink)
+                    }
+                } else if extra > 0, case let .disc(radius, centre) = solid {
+                    points = Self.crown(centre: CGPoint(x: painted.width * offsetXFraction,
+                                                        y: painted.height * centre - sink),
+                                        radius: painted.height * radius, foot: -sink)
+                } else {
+                    return nil
+                }
+                guard extra > 0, let band = stretchBand else { return points }
+                return HitTest.hull(Self.lengthened(
+                    points, band: (band.lowerBound * painted.width)...(band.upperBound * painted.width), by: extra))
+            }
+
+            /// A disc's outline above `foot`, the drawing's bottom edge:
+            /// counter-clockwise round the arc from where it leaves the foot to
+            /// where it comes back to it. Forty-eight sides, which keeps the
+            /// sagitta under a tenth of a point at any size these are drawn.
+            static func crown(centre: CGPoint, radius: CGFloat, foot: CGFloat) -> [CGPoint] {
+                let lift = max(-1, min(1, (foot - centre.y) / radius))
+                let from = asin(lift), to = CGFloat.pi - from
+                return (0...48).map { i in
+                    let angle = from + (to - from) * CGFloat(i) / 48
+                    return CGPoint(x: centre.x + radius * cos(angle), y: centre.y + radius * sin(angle))
+                }
+            }
+
+            /// `points` drawn `extra` longer through `band`, in the same
+            /// coordinates: everything left of it slides left by half of `extra`,
+            /// everything right of it slides right by half, and what lies within
+            /// it is stretched to fill the gap. Corners are put in where an edge
+            /// crosses either end of the band, so the outline bends where the
+            /// drawing does. Not quite convex where a sloping edge crosses the
+            /// whole band — under a point here — so callers take the hull.
+            static func lengthened(_ points: [CGPoint], band: ClosedRange<CGFloat>, by extra: CGFloat) -> [CGPoint] {
+                let a = band.lowerBound, b = band.upperBound
+                guard b > a, !points.isEmpty else { return points }
+                let scale = (b - a + extra) / (b - a)
+                func moved(_ x: CGFloat) -> CGFloat {
+                    if x <= a { return x - extra / 2 }
+                    if x >= b { return x + extra / 2 }
+                    return a - extra / 2 + (x - a) * scale
+                }
+                var out: [CGPoint] = []
+                for (i, p) in points.enumerated() {
+                    let q = points[(i + 1) % points.count]
+                    out.append(p)
+                    let cuts = [a, b]
+                        .filter { (p.x - $0) * (q.x - $0) < 0 }
+                        .map { cut -> (CGFloat, CGPoint) in
+                            let t = (cut - p.x) / (q.x - p.x)
+                            return (t, CGPoint(x: cut, y: p.y + t * (q.y - p.y)))
+                        }
+                        .sorted { $0.0 < $1.0 }
+                    out += cuts.map { $0.1 }
+                }
+                return out.map { CGPoint(x: moved($0.x), y: $0.y) }
             }
         }
 
         // Every piece below — art, solid and clamp alike — is measured and printed
-        // by `Art/CutJumpObstacles.swift`. Repaint a prop, rerun it, paste. The
+        // by `Art/CutJumpObstacles.swift`. Repaint a prop, rerun it, paste, then
+        // run `Tools/hitbox-lab/fit_shapes.py` for the outlines in `HitShapes`. The
         // notes are about what each solid deliberately leaves *out*, because that
         // is the part a measurement can't tell you and the next repaint will need.
 
@@ -305,18 +363,23 @@ extension GameScene {
         /// the same drawing is four fifths empty air at the top corners, and the
         /// top corner is exactly where a descending jump arrives.
         ///
-        /// Much the biggest prop in the set, at 68 x 121 against the stump's 70 x 69,
+        /// Much the biggest prop in the set, at 61 x 109 against the stump's 68 x 67,
         /// and it earned that rather than being scaled up. Being round, it is the
         /// one obstacle whose width Benny doesn't have to clear all of — he passes
         /// over the crown while the shoulders curve away under him. The solver used
         /// to miss that and charge it for the full `2 x radius` anyway, so it came
         /// out a third too small and gave 268ms of timing where everything else gave
-        /// 150. Now that `Solid.clearance` traces the real outline, the same bush at
-        /// the same difficulty is simply bigger.
+        /// 150. Now that the window is traced against the shape itself — the disc,
+        /// these days, and Benny's drawing going over it — the same bush at the
+        /// same difficulty is simply bigger.
+        ///
+        /// Drawn longer through the middle third of its crown, so its rounded
+        /// ends keep their shape and the dome flattens a little across the top.
         static let bush = Piece(
             texture: load("obstacle_bush"),
-            heightRange: (81 * Layout.worldScale)...(125 * Layout.worldScale),
-            solid: .disc(radius: 0.808, centre: 0.102), offsetXFraction: 0
+            heightRange: (72 * Layout.worldScale)...(113 * Layout.worldScale),
+            solid: .disc(radius: 0.808, centre: 0.102), offsetXFraction: 0,
+            stretchBand: -0.15...0.15
         )
 
         /// The squared-off hedge — the same shrub clipped flat, and a box.
@@ -326,10 +389,13 @@ extension GameScene {
         /// radius 0.84 against a drawing only 1.29 wide, so the disc would be wider
         /// than the picture it is supposed to live inside. Fitting the top of
         /// something is not the same as it being round.
+        ///
+        /// Drawn longer through its middle two fifths, clear of the rounded ends.
         static let hedge = Piece(
             texture: load("obstacle_hedge"),
-            heightRange: (73 * Layout.worldScale)...(106 * Layout.worldScale),
-            solid: .box(width: 0.947, height: 0.908, base: 0), offsetXFraction: -0.002
+            heightRange: (71 * Layout.worldScale)...(109 * Layout.worldScale),
+            solid: .box(width: 0.947, height: 0.908, base: 0), offsetXFraction: -0.002,
+            outline: HitShapes.hedge, stretchBand: -0.20...0.20
         )
 
         /// The single fallen log.
@@ -339,10 +405,14 @@ extension GameScene {
         /// stub is narrow and reaches a quarter again as high as the wood, so a box
         /// drawn round the whole drawing would be mostly nothing at the top and
         /// would kill Benny for passing through thin air.
+        ///
+        /// Drawn longer between the cut end and the branch, where there is only
+        /// bark, so neither of those changes shape.
         static let log = Piece(
             texture: load("obstacle_log"),
-            heightRange: (59 * Layout.worldScale)...(91 * Layout.worldScale),
-            solid: .box(width: 0.950, height: 0.758, base: 0), offsetXFraction: 0
+            heightRange: (56 * Layout.worldScale)...(88 * Layout.worldScale),
+            solid: .box(width: 0.950, height: 0.758, base: 0), offsetXFraction: 0,
+            outline: HitShapes.log, stretchBand: -0.25...0.05
         )
 
         /// Three logs stacked — two below, one across the top.
@@ -353,15 +423,19 @@ extension GameScene {
         /// which cut the right-hand logs clean out of the solid. Ask instead how
         /// high each column reaches — whether there is anything there to hit at all
         /// — and it comes out at the 0.915 the picture plainly shows.
+        ///
+        /// Drawn longer only through the run right of the top log's stub, the one
+        /// place where every log crossing it is bark rather than a cut end.
         static let logStack = Piece(
             texture: load("obstacle_log_stack"),
-            heightRange: (70 * Layout.worldScale)...(102 * Layout.worldScale),
-            solid: .box(width: 0.918, height: 0.911, base: 0), offsetXFraction: 0.009
+            heightRange: (75 * Layout.worldScale)...(112 * Layout.worldScale),
+            solid: .box(width: 0.918, height: 0.911, base: 0), offsetXFraction: 0.009,
+            outline: HitShapes.logStack, stretchBand: 0.07...0.25
         )
 
         /// The upright stump, and the tallest, narrowest thing in the game.
         ///
-        /// At an aspect of 0.99 it renders very nearly square — 69 x 68 — where
+        /// At an aspect of 0.99 it renders very nearly square — 68 x 67 — where
         /// everything else here is half again as wide as it is tall. That is worth
         /// keeping rather than tidying away: a prop this narrow passes Benny
         /// quickly but has to be got properly over, which is a different demand
@@ -369,10 +443,14 @@ extension GameScene {
         ///
         /// The box takes the trunk. The cut face on top is an ellipse, so its outer
         /// corners fall outside — the taper at the foot likewise.
+        ///
+        /// Drawn longer across its whole width: it has no ends to keep, so a
+        /// longer stump is simply a broader one.
         static let stump = Piece(
             texture: load("obstacle_stump"),
-            heightRange: (82 * Layout.worldScale)...(116 * Layout.worldScale),
-            solid: .box(width: 0.950, height: 0.947, base: 0), offsetXFraction: 0
+            heightRange: (81 * Layout.worldScale)...(123 * Layout.worldScale),
+            solid: .box(width: 0.950, height: 0.947, base: 0), offsetXFraction: 0,
+            outline: HitShapes.stump, stretchBand: -0.5...0.5
         )
 
         /// The jump rotation. The ones you duck are deliberately not in here — they
@@ -403,7 +481,19 @@ extension GameScene {
         /// in both directions at once, and a log that ran 117 units early and 187
         /// by the end read as the artwork being wrong rather than the game being
         /// hard. Growth was never the problem; watching it happen was.
-        static let clearance: TimeInterval = 0.15
+        ///
+        /// 0.185 since Dec 2026, when hits began to be judged by the drawings and
+        /// the window with them (`GameScene.clearanceWindow`). It was 0.15 while
+        /// the window was worked out from flat-bottomed boxes, which read it
+        /// short: the Hitbox Lab measured the props that sized at 185ms on
+        /// average, from 169 to 207 by prop and tier. Judged by their drawings the
+        /// same props gave 200 to 300ms — a third easier, and no longer alike — so
+        /// every prop is now sized to give that 185 by its drawing. Sized that way
+        /// under the old jump they came out as much as 30% taller, out of scale
+        /// with Benny and the duck pieces, so the jump came down a tenth instead
+        /// (`Layout.jumpHeight`) and they stay within 6% under to 13% over the
+        /// sizes they had.
+        static let clearance: TimeInterval = 0.185
 
         /// The speeds a jump prop may be *sized* for. A spawn takes the fastest of
         /// these at or below the live speed, so each drawing has three fixed sizes
@@ -416,12 +506,13 @@ extension GameScene {
         /// impossible in the opening seconds.
         ///
         /// The two upper figures were searched rather than chosen — the pair that
-        /// minimises the worst drift anywhere in the speed range, at 5 unit
-        /// resolution. Round-looking alternatives do measurably worse: 305 and 355
-        /// leave 263ms where these leave 239ms.
+        /// minimised the worst drift anywhere in the speed range, at 5 unit
+        /// resolution, when the window was measured with boxes. Round-looking
+        /// alternatives do measurably worse, and still do measured by the
+        /// drawings: 305 and 355 leave 298ms where these leave 274ms.
         ///
-        /// What this buys, and what it doesn't: the window now runs 149ms to 239ms
-        /// across a whole run instead of 149ms to 394ms. It is a sawtooth, drifting
+        /// What this buys, and what it doesn't: the window runs 185ms to 274ms
+        /// across a whole run instead of 185ms to 412ms. It is a sawtooth, drifting
         /// up within a tier and snapping back at the next, not the flat line the
         /// live solve gave. That is the price of never changing a drawing's size
         /// while it is on screen.
@@ -435,6 +526,26 @@ extension GameScene {
         /// How much a solved height is allowed to wander, so a rotation of three
         /// props doesn't come out as three fixed sizes marching past.
         static let heightJitter: CGFloat = 0.04
+
+        /// Of what a faster tier asks of a prop beyond its opening size, how much
+        /// it takes as height. The rest it takes as length, drawn through its
+        /// `stretchBand` (`GameScene.solvedSize`).
+        ///
+        /// A faster world needs a prop to take up more of the jump: Benny covers
+        /// more ground in the same airtime, so the same prop passes under him
+        /// sooner. Height alone did that until Dec 2026, drawing each prop two
+        /// fifths taller by the fastest tier — the stump 94 against Benny's 71
+        /// and the bench's 83 — and they read as out of scale. A longer prop asks for
+        /// the same thing a taller one does, more of the jump spent over it, so
+        /// splitting the growth between the two keeps the window and halves the
+        /// extra height: the stump tops out at 81.
+        static let heightShare: CGFloat = 0.5
+
+        /// The most a drawing may be drawn longer than its own aspect: a clamp
+        /// on the length solve, not a choice. The fastest tier asks for about a
+        /// quarter more, a third for the stump; the gate warns on one that
+        /// lands here.
+        static let maxStretch: CGFloat = 1.6
 
         /// How long the player gets to answer the second half of a pair, on top of
         /// any airtime the first half forced on them.
