@@ -3419,8 +3419,9 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     /// A swipe that lands mid-pitch starts from the pose he is in. The same way
     /// he carries on up the poses, and if he is still steep he stays steep.
     /// The other way he passes through that way's nearly level pose first, so
-    /// the nose never jumps from up to down in one frame. Without the poses,
-    /// the serious one is tipped instead.
+    /// the nose never jumps from up to down in one frame; and a move too short
+    /// to have the steep pose while he is still moving leaves it out. Without
+    /// the poses, the serious one is tipped instead.
     ///
     /// The actions hold the drawing weakly: one still waiting when the run
     /// ends would otherwise keep it alive after `restart` has let it go.
@@ -3469,10 +3470,16 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         for pose in way {
             steps += [put(pose), .wait(forDuration: Flight.pitchIn)]
         }
+        // The steep pose only while he is still moving. A short move — most
+        // often a swipe straight back the other way — is over before the nose
+        // has come round, and diving steeply into a lane he has already
+        // reached looks wrong (seen in the simulator, slowed down). A small
+        // correction gets a small pitch instead.
         let turning = Flight.pitchIn * TimeInterval(way.count)
+        if move - turning >= Flight.pitchIn {
+            steps += [put(steep), .wait(forDuration: move - turning)]
+        }
         steps += [
-            put(steep),
-            .wait(forDuration: max(move - turning, Flight.pitchIn)),
             put(shallow),
             .wait(forDuration: Flight.levelOff.shallow),
             put(nearlyLevel),
