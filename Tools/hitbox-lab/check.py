@@ -228,6 +228,60 @@ def dives(c, run, partial=False):
              f"{r['outcome']}", case=cid)
 
 
+def honest_hits(c, run):
+    """Every hit must be a real one: the boxes have to have met.
+
+    `minSep` is the closest the probed dog box ever came to an obstacle solid
+    during the case, signed, so a hit that never got there is a hit against
+    thin air. That is not hypothetical — it is how Benny died in a player's
+    recording in Dec 2026, stopped in clear sky short of a hedge, and how the
+    H-J hitch cases had been failing: a contact arrives on a frame where the
+    world has been stepped and Benny has not, and the pose his box follows has
+    run ahead of the body wearing it.
+
+    The game now refuses a contact whose boxes do not overlap, so this is the
+    check that says so from the outside, for every case at once, rather than
+    one case at a time.
+    """
+    # The separation is sampled once a frame, so a hit that happens between two
+    # samples reads positive at both of them — by up to a frame of travel. That
+    # is what the deliberate barely-hitting cases do, and they are legitimate.
+    # The tolerance therefore scales with the case's own speed rather than
+    # being a flat figure, with a tenth on top for sampling jitter.
+    #
+    # This is a net, not a scalpel: a phantom hit closer than a frame of travel
+    # passes it. The case for the sharper version is the H family, which freezes
+    # a jump mid-flight and asserts the outcome does not change.
+    for cid, r in sorted(run.items()):
+        if r.get('outcome') != 'HIT':
+            continue
+        sep, speed = r.get('minSep'), r.get('speed')
+        if sep is None or not speed:
+            continue
+        allowed = max(2.0, speed / 60 * 1.1)
+        c.ok(sep <= allowed, f'{cid} hit something it was touching',
+             f'recorded a HIT with {sep:.2f}pt of daylight between the boxes, '
+             f'more than the {allowed:.2f}pt a frame of travel explains', case=cid)
+
+
+def crash_reads_as_a_crash(c, run):
+    """A real crash squashes Benny.
+
+    `endGame` scales his drawing to 1.35 and back. It used to add that action
+    to a node it had paused two lines earlier, so it never ran: he stopped dead
+    mid-stride, and a marginal hit looked like the game halting rather than
+    like him hitting anything. Recorded three frames after the crash, where the
+    squash is near its widest.
+    """
+    for cid, r in sorted(run.items()):
+        scale = r.get('squashAfterCrash')
+        if scale is None:
+            continue
+        c.ok(scale > 1.1, f'{cid} crash squash plays',
+             f'Benny was at {scale:.3f}x three frames after crashing, so the squash never ran',
+             case=cid)
+
+
 def invariants(c, run, partial=False):
     if partial:
         # Only the invariants whose cases were actually run.
@@ -383,6 +437,8 @@ def main():
         tiers(c, run, expected)
     if args.invariants_only:
         tiers(c, run, {})
+    honest_hits(c, run)
+    crash_reads_as_a_crash(c, run)
     hitches(c, run, args.partial)
     courses(c, run)
     invariants(c, run, args.partial)
