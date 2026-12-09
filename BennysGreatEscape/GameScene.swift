@@ -3405,15 +3405,69 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         move.timingMode = .easeOut
         flier.run(move, withKey: "lane")
 
-        // Nose into the move, level again as he arrives. On the drawing, which
-        // hangs from its nose, so it is the tail that swings.
-        art.run(.sequence([
-            .rotate(toAngle: Flight.laneTilt * CGFloat(step.signum()),
-                    duration: move.duration * 0.35, shortestUnitArc: true),
-            .rotate(toAngle: 0, duration: move.duration * 0.65, shortestUnitArc: true),
-        ]), withKey: "tilt")
-
+        pitch(art, up: step > 0, over: move.duration)
         Haptics.lane()
+    }
+
+    /// Noses the rocket into a lane change and levels it out as he arrives,
+    /// using `LaneArt`'s drawn poses: shallow, steep, shallow, then his
+    /// serious face again. Timed by `Flight.pitchIn`, `pitchHold` and
+    /// `pitchOut`.
+    ///
+    /// A retarget the same way while he is still steep skips the shallow pose
+    /// on the way in, rather than dipping back through it. Without the poses,
+    /// the serious one is tipped instead.
+    ///
+    /// The actions hold the drawing weakly: one still waiting when the run
+    /// ends would otherwise keep it alive after `restart` has let it go.
+    private func pitch(_ art: SKSpriteNode, up: Bool, over move: TimeInterval) {
+        let poses = up ? LaneArt.up : LaneArt.down
+        guard poses.count == 2, let serious = AngerArt.serious else {
+            let tilt = up ? Flight.laneTilt : -Flight.laneTilt
+            art.run(.sequence([
+                .rotate(toAngle: tilt, duration: move * 0.35, shortestUnitArc: true),
+                .rotate(toAngle: 0, duration: move * 0.65, shortestUnitArc: true),
+            ]), withKey: "pitch")
+            return
+        }
+        let (shallow, steep) = (poses[0], poses[1])
+
+        func put(_ pose: LaneArt.Pose) -> SKAction {
+            .run { [weak self, weak art] in
+                guard let art else { return }
+                self?.wear(pose, on: art)
+            }
+        }
+        let level = SKAction.run { [weak self, weak art] in
+            guard let art else { return }
+            self?.wear(serious, on: art)
+        }
+
+        var steps: [SKAction] = []
+        var held: TimeInterval = 0
+        if art.texture !== steep.texture {
+            steps += [put(shallow), .wait(forDuration: Flight.pitchIn)]
+            held = Flight.pitchIn
+        }
+        steps += [
+            put(steep),
+            .wait(forDuration: max(move * Flight.pitchHold - held, Flight.pitchIn)),
+            put(shallow),
+            .wait(forDuration: Flight.pitchOut),
+            level,
+        ]
+        art.run(.sequence(steps), withKey: "pitch")
+    }
+
+    /// Puts one of `LaneArt`'s pitched poses on the flier: hung from the anchor
+    /// that keeps its porthole where the serious pose's is, and sized against
+    /// the climb canvas like every other flight pose.
+    private func wear(_ pose: LaneArt.Pose, on art: SKSpriteNode) {
+        let width = Launch.houseWidth * LaunchArt.flyInHouses * pose.widthInFlyFrames
+        let size = pose.texture.size()
+        art.anchorPoint = pose.anchor
+        art.size = CGSize(width: width, height: width * size.height / size.width)
+        art.texture = pose.texture
     }
 
     /// Puts one of `AngerArt`'s poses on the flier without moving or resizing

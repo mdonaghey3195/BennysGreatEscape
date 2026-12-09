@@ -142,7 +142,7 @@ extension GameScene {
                 return LaunchArt.slideFrames + LaunchArt.roofFrames + LaunchArt.flyFrames
                     + [LaunchArt.rocket, LaunchArt.houseShut].compactMap { $0 }
             case .flight:
-                return UfoArt.frames + AngerArt.frames
+                return UfoArt.frames + AngerArt.frames + LaneArt.textures
                     + [SkyArt.sheet, AngerArt.serious].compactMap { $0 }
             }
         }
@@ -749,6 +749,71 @@ extension GameScene {
         /// that would matter if either sheet were ever recropped, and guessing it
         /// is how Benny ends up a different size mid-shot.
         static let widthInFlyFrames: CGFloat = 1.0050
+    }
+
+
+    /// The rocket pitched up and down, for phase two's lane changes.
+    ///
+    /// Borrowed from the launch: two of the climb's poses on the way to level
+    /// (about 12° and 22° nose up) and two of the dive's (about 10° and 22°
+    /// nose down), all cut by `Art/CutLaunch.swift` from the one flight sheet
+    /// at one scale. CutLaunch centres each pose on its canvas by its outline,
+    /// which is right for the launch clip and wrong here — swapped in place,
+    /// those would move the rocket about. So every pose hangs from its porthole
+    /// instead, at the anchor that puts the porthole exactly where the serious
+    /// pose's is. The porthole is the same object in every drawing and sits
+    /// about where a pitching rocket would turn.
+    ///
+    /// Measured and printed by `Art/measure_lane_poses.py`; rerun it after
+    /// recutting the flight sheet or the serious pose.
+    ///
+    /// All four have his happy face, tongue out, where the flying phase is
+    /// played on the serious one. Over a lane change that reads as him
+    /// enjoying the swoop; if it reads as a change of mood instead, the fix is
+    /// four poses redrawn with his mouth shut and the same numbers, not code.
+    enum LaneArt {
+        struct Pose {
+            let texture: SKTexture
+            /// Where the drawing hangs from, as a fraction of its canvas.
+            let anchor: CGPoint
+            /// Its canvas's width against the climb canvas, at the same scale.
+            let widthInFlyFrames: CGFloat
+        }
+
+        /// Shallow, then steep. A direction missing either is left empty, and
+        /// the lane change falls back to tilting the serious pose.
+        static let up: [Pose] = complete([
+            pose(fly(4), anchor: CGPoint(x: 0.9023, y: 0.4000), widthInFlyFrames: 1.0000),
+            pose(fly(3), anchor: CGPoint(x: 0.8970, y: 0.4337), widthInFlyFrames: 1.0000),
+        ])
+        static let down: [Pose] = complete([
+            pose(load("launch_dive_3"), anchor: CGPoint(x: 0.8901, y: 0.3240), widthInFlyFrames: 1.0148),
+            pose(load("launch_dive_2"), anchor: CGPoint(x: 0.8526, y: 0.3066), widthInFlyFrames: 1.0148),
+        ])
+
+        /// For `ArtWarmer`'s flight stage, so the first lane change doesn't
+        /// stall on a texture upload.
+        static var textures: [SKTexture] { (up + down).map(\.texture) }
+
+        private static func complete(_ poses: [Pose?]) -> [Pose] {
+            let found = poses.compactMap { $0 }
+            return found.count == poses.count ? found : []
+        }
+
+        private static func pose(_ texture: SKTexture?, anchor: CGPoint, widthInFlyFrames: CGFloat) -> Pose? {
+            texture.map { Pose(texture: $0, anchor: anchor, widthInFlyFrames: widthInFlyFrames) }
+        }
+
+        /// The climb poses are loaded already, from their atlas.
+        private static func fly(_ index: Int) -> SKTexture? {
+            LaunchArt.flyFrames.indices.contains(index) ? LaunchArt.flyFrames[index] : nil
+        }
+
+        /// The dive poses are plain image sets. Nil for a name that isn't
+        /// there, for the reason `LaunchArt.load` gives.
+        private static func load(_ name: String) -> SKTexture? {
+            UIImage(named: name).map(SKTexture.init(image:))
+        }
     }
 
 }

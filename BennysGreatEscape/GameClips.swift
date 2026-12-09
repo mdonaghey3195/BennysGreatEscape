@@ -542,9 +542,18 @@ extension GameScene {
         /// moment the swipe resolves and settles into the lane.
         static let laneChange: TimeInterval = 0.13
 
-        /// How far the rocket tips into a lane change, in radians, nose first,
-        /// and levels off again as he arrives. About seven degrees: enough to read
-        /// as steering, not so much that he looks thrown about.
+        /// The rocket pitching through a lane change, drawn: `LaneArt`'s shallow
+        /// pose for `pitchIn`, the steep one until `pitchHold` of the move has
+        /// gone, the shallow one again for `pitchOut`, then his serious face.
+        /// Over a one-lane change that is about two frames in, three steep and
+        /// four on the way out, which reads as a swoop at 60 fps; a longer move
+        /// holds the steep pose for longer.
+        static let pitchIn: TimeInterval = 0.04
+        static let pitchHold: Double = 0.75
+        static let pitchOut: TimeInterval = 0.06
+
+        /// The fallback if `LaneArt` is missing: the serious pose tipped by this
+        /// much, in radians, nose first, and levelled again as he arrives.
         static let laneTilt: CGFloat = 0.12
 
         /// The bob once the lanes are live. The lane changes are motion enough
