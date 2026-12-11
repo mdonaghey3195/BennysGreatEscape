@@ -597,9 +597,10 @@ extension GameScene {
         static let firstSquirrelAfter: TimeInterval = 1.0
 
         /// Where the squirrel works from: across the screen from Benny, far
-        /// enough that an acorn has about 430 units to cover to reach him, and
-        /// clear of the score in the top corner.
-        static let perchX: CGFloat = 640
+        /// enough that an acorn has about 420 units to cover to reach him, and
+        /// clear of the score in the top corner. At 640 its tail all but touched
+        /// "Best" in the top lane on the tallest phones (simulator, Dec 2026).
+        static let perchX: CGFloat = 620
 
         /// It flies in from off the right edge, eased out, so it arrives.
         static let enterFromX: CGFloat = 880
@@ -621,8 +622,8 @@ extension GameScene {
         ///
         /// `windUp` is the tell, from the squirrel taking aim to the acorn
         /// leaving the cannon. With the acorn's flight on top it is all the
-        /// warning a player gets: 0.6 s + 430 units at 500 a second is about
-        /// 1.46 s at the opening, against the board's 1.4.
+        /// warning a player gets: 0.6 s + 420 units at 500 a second is about
+        /// 1.44 s at the opening, against the board's 1.4.
         struct Stage {
             let fromAcorn: Int
             let windUp: TimeInterval
