@@ -62,7 +62,7 @@ final class SquirrelSquadron: SKNode {
     private(set) var now: TimeInterval = 0
 
     private var squirrels: [Squirrel] = []
-    private var throws: [Throw] = []
+    private var pending: [Throw] = []
     private var acorns: [Acorn] = []
     private var thrown: Int
     private var stage: Dials.Stage
@@ -133,15 +133,15 @@ final class SquirrelSquadron: SKNode {
             squirrel.glide(at: now)
         }
 
-        for i in throws.indices where !throws[i].told && now >= throws[i].tell {
-            throws[i].told = true
-            let t = throws[i]
+        for i in pending.indices where !pending[i].told && now >= pending[i].tell {
+            pending[i].told = true
+            let t = pending[i]
             squirrels[t.squirrel].windUp(over: t.fire - t.tell)
             note?("wind-up, lane \(t.lane)")
         }
-        let due = throws.filter { now >= $0.fire }
+        let due = pending.filter { now >= $0.fire }
         if !due.isEmpty {
-            throws.removeAll { now >= $0.fire }
+            pending.removeAll { now >= $0.fire }
             for t in due {
                 fire(t)
             }
@@ -190,7 +190,7 @@ final class SquirrelSquadron: SKNode {
                 out.append(Threat(lane: acorn.lane, tell: acorn.tell, start: span.start, end: span.end))
             }
         }
-        for t in throws {
+        for t in pending {
             let span = danger(fire: t.fire, speed: t.speed)
             out.append(Threat(lane: t.lane, tell: t.tell, start: span.start, end: span.end))
         }
@@ -213,9 +213,9 @@ final class SquirrelSquadron: SKNode {
     /// the last wind-up.
     private struct Option {
         let name: String
-        var throws: [(lane: Int, squirrel: Int, after: TimeInterval)] = []
+        var shots: [(lane: Int, squirrel: Int, after: TimeInterval)] = []
         var moves: [(squirrel: Int, lane: Int)] = []
-        var then: TimeInterval?
+        var pause: TimeInterval?
     }
 
     /// The next throw, or a squirrel joining. The stage's plan offers its
@@ -226,7 +226,7 @@ final class SquirrelSquadron: SKNode {
         if next.squirrels > squirrels.count {
             // Everything planned goes first, then the newcomer flies in, then
             // a breather.
-            guard throws.isEmpty else {
+            guard pending.isEmpty else {
                 nextDecision = now + 0.1
                 return
             }
@@ -246,7 +246,7 @@ final class SquirrelSquadron: SKNode {
         let benny = bennyLane() ?? 1
         let lead = Dials.hop + Dials.settle
         for option in options(benny: benny) {
-            let planned = option.throws.map { t -> Throw in
+            let planned = option.shots.map { t -> Throw in
                 let tell = now + lead + t.after
                 return Throw(lane: t.lane, squirrel: t.squirrel, tell: tell,
                              fire: tell + stage.windUp, speed: stage.acornSpeed)
@@ -289,7 +289,7 @@ final class SquirrelSquadron: SKNode {
                 hop(squirrel, to: t.lane, at: now)
             }
             squirrel.busyUntil = max(squirrel.busyUntil, t.fire + Dials.recover)
-            throws.append(t)
+            pending.append(t)
         }
         // A move waits for its squirrel to finish what it is doing. Of two
         // swapping, the second swings the other way, in front, so they pass.
@@ -299,8 +299,8 @@ final class SquirrelSquadron: SKNode {
             hop(squirrel, to: move.lane, at: start, arc: i == 0 ? Dials.hopArc : -Dials.hopArc / 2)
             squirrel.busyUntil = start + Dials.hop + Dials.settle
         }
-        let span = option.throws.map(\.after).max() ?? 0
-        nextDecision = now + span + (option.then ?? stage.beat)
+        let span = option.shots.map { $0.after }.max() ?? 0
+        nextDecision = now + span + (option.pause ?? stage.beat)
         note?(option.name)
     }
 
@@ -312,10 +312,10 @@ final class SquirrelSquadron: SKNode {
         case .hopsAtRandom:
             let squirrel = squirrels[0]
             let lane = all.filter { $0 != squirrel.lane }.randomElement() ?? squirrel.lane
-            return [Option(name: "hop to \(lane)", throws: [(lane, 0, 0)])]
+            return [Option(name: "hop to \(lane)", shots: [(lane, 0, 0)])]
 
         case .followsBenny:
-            return [Option(name: "after Benny, \(benny)", throws: [(benny, 0, 0)])]
+            return [Option(name: "after Benny, \(benny)", shots: [(benny, 0, 0)])]
 
         case .holdAndHop:
             let holder = 0, hopper = 1
@@ -323,12 +323,12 @@ final class SquirrelSquadron: SKNode {
             if holderTurn {
                 holderTurn = false
                 holderThrows += 1
-                return [Option(name: "hold \(hold)", throws: [(hold, holder, 0)])]
+                return [Option(name: "hold \(hold)", shots: [(hold, holder, 0)])]
             }
             holderTurn = true
             let targets = all.filter { $0 != hold }
             let lane = benny != hold && Bool.random() ? benny : (targets.randomElement() ?? benny)
-            var option = Option(name: "hop to \(lane)", throws: [(lane, hopper, 0)])
+            var option = Option(name: "hop to \(lane)", shots: [(lane, hopper, 0)])
             if holderThrows % 4 == 0, let spare = all.first(where: { $0 != hold && $0 != lane }) {
                 // Every fourth turn the holder moves on, to the lane the
                 // hopper isn't going to.
@@ -343,7 +343,7 @@ final class SquirrelSquadron: SKNode {
             var out: [Option] = []
             for lane in pool where seen.insert(lane).inserted {
                 if let squirrel = squirrelIndex(in: lane) {
-                    out.append(Option(name: "turn, \(lane)", throws: [(lane, squirrel, 0)]))
+                    out.append(Option(name: "turn, \(lane)", shots: [(lane, squirrel, 0)]))
                 }
             }
             return out
@@ -364,39 +364,40 @@ final class SquirrelSquadron: SKNode {
         let step = stage.gap + (over.end - over.start) + 0.1
         let all = Array(lanes.indices)
 
-        func pair(open: Int) -> Option {
-            Option(name: "pair, \(open) open",
-                   throws: all.filter { $0 != open }.map { ($0, squirrelFor[$0], 0) })
+        func pair(leaving spare: Int) -> Option {
+            Option(name: "pair, \(spare) open",
+                   shots: all.filter { $0 != spare }.map { (lane: $0, squirrel: squirrelFor[$0], after: 0.0) })
         }
 
         var out: [Option] = []
         let pick = Double.random(in: 0..<1)
-        if pick < 0.3, let open = others.randomElement() {
-            out.append(pair(open: open))
+        if pick < 0.3, let spare = others.randomElement() {
+            out.append(pair(leaving: spare))
         } else if pick < 0.5 {
             let order: [Int] = Bool.random() ? all : Array(all.reversed())
             out.append(Option(name: "stairs \(order.map { String($0) }.joined())",
-                              throws: order.enumerated().map { ($0.element, squirrelFor[$0.element], Double($0.offset) * step) }))
+                              shots: order.enumerated().map { (lane: $0.element, squirrel: squirrelFor[$0.element],
+                                                               after: Double($0.offset) * step) }))
         } else if pick < 0.7, let low = all.first, let high = all.last {
             let (a, b) = Bool.random() ? (low, high) : (high, low)
             out.append(Option(name: "switchback \(a)\(b)\(a)",
-                              throws: [(a, squirrelFor[a], 0), (b, squirrelFor[b], step), (a, squirrelFor[a], 2 * step)]))
+                              shots: [(a, squirrelFor[a], 0), (b, squirrelFor[b], step), (a, squirrelFor[a], 2 * step)]))
         } else if pick < 0.9 {
-            out.append(Option(name: "single, \(benny)", throws: [(benny, squirrelFor[benny], 0)]))
+            out.append(Option(name: "single, \(benny)", shots: [(benny, squirrelFor[benny], 0)]))
         } else if let a = all.dropLast().randomElement() {
             // Two neighbours swap lanes: no throw, just something to follow.
             let one = squirrelFor[a], two = squirrelFor[a + 1]
             if squirrels[one].busyUntil <= now, squirrels[two].busyUntil <= now {
                 out.append(Option(name: "swap \(a) and \(a + 1)", moves: [(one, a + 1), (two, a)],
-                                  then: Dials.hop + Dials.settle + 0.3))
+                                  pause: Dials.hop + Dials.settle + 0.3))
             }
         }
-        for open in others {
-            out.append(pair(open: open))
+        for spare in others {
+            out.append(pair(leaving: spare))
         }
-        out.append(Option(name: "single, \(benny)", throws: [(benny, squirrelFor[benny], 0)]))
+        out.append(Option(name: "single, \(benny)", shots: [(benny, squirrelFor[benny], 0)]))
         for lane in others {
-            out.append(Option(name: "single, \(lane)", throws: [(lane, squirrelFor[lane], 0)]))
+            out.append(Option(name: "single, \(lane)", shots: [(lane, squirrelFor[lane], 0)]))
         }
         return out
     }
@@ -578,9 +579,18 @@ private final class Squirrel {
         }
         guard let glide = glides.first, time >= glide.start else { return }
         let u = CGFloat((time - glide.start) / glide.duration)
-        let eased = glide.easeOut ? 1 - (1 - u) * (1 - u) : (u < 0.5 ? 2 * u * u : 1 - 2 * (1 - u) * (1 - u))
-        node.position = CGPoint(x: glide.from.x + (glide.to.x - glide.from.x) * eased + glide.arc * sin(.pi * u),
-                                y: glide.from.y + (glide.to.y - glide.from.y) * eased)
+        let eased: CGFloat
+        if glide.easeOut {
+            eased = 1 - (1 - u) * (1 - u)
+        } else if u < 0.5 {
+            eased = 2 * u * u
+        } else {
+            eased = 1 - 2 * (1 - u) * (1 - u)
+        }
+        let swing: CGFloat = glide.arc * sin(CGFloat.pi * u)
+        let x: CGFloat = glide.from.x + (glide.to.x - glide.from.x) * eased + swing
+        let y: CGFloat = glide.from.y + (glide.to.y - glide.from.y) * eased
+        node.position = CGPoint(x: x, y: y)
         node.zPosition = glide.arc > 0 ? -1 : 0
     }
 
@@ -797,10 +807,10 @@ enum SquadronFairness {
         for lane in 0..<lanes {
             var marks = [Bool](repeating: false, count: total)
             for span in busy[lane] {
-                let first = max(0, Int(((span.start - margin - now) / step).rounded(.up)))
-                let final = min(total - 1, Int(((span.end + margin - now) / step).rounded(.down)))
-                if first <= final {
-                    for i in first...final { marks[i] = true }
+                let from = max(0, Int(((span.start - margin - now) / step).rounded(.up)))
+                let to = min(total - 1, Int(((span.end + margin - now) / step).rounded(.down)))
+                if from <= to {
+                    for i in from...to { marks[i] = true }
                 }
             }
             var counts = [Int](repeating: 0, count: total + 1)
@@ -829,10 +839,10 @@ enum SquadronFairness {
         // A two-lane escape gets a second's warning.
         for t in fresh where t.lane == benny {
             let near = [benny - 1, benny + 1].filter { (0..<lanes).contains($0) }
-            let open = near.filter { lane in
+            let escapes = near.filter { lane in
                 !busy[lane].contains { $0.start - margin <= t.end && t.start <= $0.end + margin }
             }
-            if open.isEmpty && t.start - t.tell < Dials.twoLaneWarning {
+            if escapes.isEmpty && t.start - t.tell < Dials.twoLaneWarning {
                 return false
             }
         }

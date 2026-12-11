@@ -4328,15 +4328,15 @@ extension GameScene {
         // until he could be past it.
         func clear(to lane: Int) -> Bool {
             let step = lane > here ? 1 : -1
-            var crossing = here + step
-            var away = 1
-            while true {
-                let by = now + Squadron.laneMove * TimeInterval(away) + 0.05
-                if known.contains(where: { $0.lane == crossing && $0.start <= by }) { return false }
-                if crossing == lane { return true }
+            var crossing = here
+            var away = 0
+            repeat {
                 crossing += step
                 away += 1
-            }
+                let by = now + Squadron.laneMove * TimeInterval(away) + 0.05
+                if known.contains(where: { $0.lane == crossing && $0.start <= by }) { return false }
+            } while crossing != lane
+            return true
         }
 
         var best = here
