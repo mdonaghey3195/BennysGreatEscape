@@ -40,6 +40,18 @@ CUTS = 4              # box (4 corners) + 4 cuts = at most 8 corners
 MIN_CUT = 4.0         # px²: anything smaller isn't worth a corner
 JUMP_PROPS = ['hedge', 'log', 'logStack', 'stump']   # the bush is already a disc
 
+# Benny on the rocket in phase two: the serious pose, the one the lanes are
+# played on (`AngerArt.serious`). Fitted in two pieces, the rocket and Benny
+# riding it, so the air under his chin and over the rocket's tail stays out of
+# both. The boxes leave out the flame and the speed lines behind it, his tail,
+# and the tips of the fins. Pixels of that canvas, y down, as they read off the
+# drawing: (left, top, right, bottom).
+FLIER_IMAGE = 'benny_serious'
+FLIER_BOXES = [
+    ('rocket', (228, 232, 662, 402)),
+    ('rider', (262, 36, 628, 250)),
+]
+
 
 # --- Reading the art ----------------------------------------------------------
 
@@ -232,6 +244,13 @@ def fit(root):
         poly = cut_down(box, drawn_hull(alpha, h, box), top_only=True)
         removed = 1 - area(poly) / ((box[2] - box[0]) * (box[3] - box[1]))
         out[name] = ([((x - w / 2) / w, y / h) for x, y in poly], removed)
+    w, h, alpha = read_alpha(image_path(root, FLIER_IMAGE))
+    out['flier'] = []
+    for name, (left, top, right, bottom) in FLIER_BOXES:
+        box = (left, h - bottom, right, h - top)
+        poly = cut_down(box, drawn_hull(alpha, h, box), top_only=False)
+        removed = 1 - area(poly) / ((box[2] - box[0]) * (box[3] - box[1]))
+        out['flier'].append((name, [(x / w, y / h) for x, y in poly], removed))
     return out
 
 
@@ -292,7 +311,19 @@ def swift(shapes):
         points, removed = shapes[name]
         lines.append(f'        // {name}: {len(points)} corners, {removed * 100:.0f}% of the solid was empty air')
         lines.append(f'        static let {name}: [CGFloat] = [{flat(points)}]')
-    lines += ['    }', '}', '']
+    lines += [
+        '',
+        '        /// Benny on the rocket in phase two, the serious pose: fractions of its',
+        '        /// canvas, x from the left edge and y up from the bottom. Two pieces,',
+        '        /// the rocket and the rider, fitted apart so the air between them stays',
+        '        /// out. The flame, the speed lines, his tail and the fin tips are left',
+        '        /// out of the boxes they were cut from.',
+        '        static let flier: [[CGFloat]] = [',
+    ]
+    for name, points, removed in shapes['flier']:
+        lines.append(f'            [{flat(points)}],')
+        lines.append(f'            // {name}: {len(points)} corners, {removed * 100:.0f}% of the box was empty air')
+    lines += ['        ]', '    }', '}', '']
     return '\n'.join(lines)
 
 

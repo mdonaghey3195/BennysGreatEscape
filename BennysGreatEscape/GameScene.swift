@@ -43,6 +43,31 @@ enum Probe {
     }
 }
 
+#if DEBUG
+/// `-NoteLog` in the scheme or in `lab.args`: every `GameScene.note` is also
+/// written to `notes.log` in the Mac's `BGE-lab-results`, fresh each launch,
+/// so a simulator run can be read back without Xcode's console — which is how
+/// phase two's throws, dodges and hits get checked. Simulator only: it writes
+/// to the host's home.
+enum NoteLog {
+    static let file: URL? = {
+        guard HitboxLab.arguments.contains("-NoteLog"),
+              let host = ProcessInfo.processInfo.environment["SIMULATOR_HOST_HOME"] else { return nil }
+        let url = URL(fileURLWithPath: host)
+            .appendingPathComponent("Development/BGE-lab-results/notes.log")
+        guard FileManager.default.createFile(atPath: url.path, contents: nil) else { return nil }
+        return url
+    }()
+
+    static func append(_ line: String) {
+        guard let file, let handle = try? FileHandle(forWritingTo: file) else { return }
+        defer { try? handle.close() }
+        _ = try? handle.seekToEnd()
+        try? handle.write(contentsOf: Data((line + "\n").utf8))
+    }
+}
+#endif
+
 /// An obstacle's collision shape, in its own node's coordinates.
 ///
 /// Kept beside the physics body because the body cannot be asked what shape it
@@ -172,6 +197,11 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     /// The flier's height where the standoff left him, read the moment the
     /// lanes go live. Every lane is measured off it — see `laneY`.
     private var flightBaseY: CGFloat = 0
+
+    /// Phase two's squirrel and its acorns, from a moment after the lanes go
+    /// live — see `startSquadron`. Weak: the scene's children own it, so
+    /// `restart`'s `removeAllChildren` is all it takes to be rid of it.
+    private weak var squadron: SquirrelSquadron?
 
     /// Whether the score has asked for the dog house but the spawner hasn't
     /// stood it up yet.
@@ -2459,10 +2489,16 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         }
 
         // Everything below this line belongs to the world `beginPhaseTwo` takes
-        // down. Nothing in the flying phase is stepped from here yet — the sky
-        // drifts on an action and Benny bobs on one — so this is the whole of
-        // what the flying phase asks of `update` for now.
-        guard !isFlying else { return }
+        // down. Of the flying phase only the acorns are stepped from here — the
+        // sky drifts on an action, Benny bobs on one and the squirrel keeps its
+        // rhythm on them — on the clamped `delta`, so a stalled frame slows an
+        // acorn rather than jumping it through him.
+        if isFlying {
+            if let squadron, let flier = childNode(withName: "flier") {
+                squadron.step(delta, passLine: flier.position.x + Self.flierReach.lowerBound)
+            }
+            return
+        }
 
         // The man is pinned to the turf rather than given a slide of his own, so
         // that when the world does start moving he can't moonwalk against it.
@@ -2677,6 +2713,9 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     func note(_ what: String) {
         lastNote = (what, ProcessInfo.processInfo.systemUptime)
         if Probe.isOn { print(String(format: "NOTE  t=%.1fs  %@  (score %d)", Probe.now, what, score)) }
+        #if DEBUG
+        NoteLog.append(String(format: "t=%.2fs  %@  (score %d)", Probe.now, what, score))
+        #endif
     }
     private var lastNote: (what: String, at: TimeInterval) = ("launch", ProcessInfo.processInfo.systemUptime)
 
@@ -3372,12 +3411,39 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         let drop = SKAction.moveTo(y: laneY(Flight.startLane), duration: Flight.intoLanes)
         drop.timingMode = .easeInEaseOut
         flier.run(drop, withKey: "lane")
+
+        startSquadron()
     }
 
     /// Where the flier goes for a lane: the standoff's height, moved by the
     /// lane's distance from it.
     private func laneY(_ lane: Int) -> CGFloat {
         flightBaseY + Flight.laneHeights[lane] - Flight.standoffHeight
+    }
+
+    /// The squirrel, a moment after the lanes go live, and from then on it is
+    /// the run: every acorn that gets past Benny is a point on top of the
+    /// hundred, and the first that hits him ends it (`didSimulatePhysics`).
+    ///
+    /// The acorns fly through the middle of his outline in each lane, from fin
+    /// to ear tip, so one in his lane is a hit at any point in his bob.
+    private func startSquadron() {
+        let lanes = Flight.laneHeights.indices.map { laneY($0) + Self.flierMiddle }
+        let squadron = SquirrelSquadron(lanes: lanes) { [weak self] in self?.flightLane }
+        squadron.onDodged = { [weak self] in
+            guard let self, !self.isGameOver else { return }
+            self.score += 1
+            self.onScoreChange?(self.score)
+        }
+        squadron.note = { [weak self] in self?.note($0) }
+        #if DEBUG
+        squadron.onWindUp = { [weak self] lane in self?.autoDodge(from: lane) }
+        #endif
+        // Over Benny, so an acorn that hits him is drawn hitting him.
+        squadron.zPosition = 11
+        addChild(squadron)
+        self.squadron = squadron
+        squadron.begin(after: Squadron.firstSquirrelAfter)
     }
 
     /// One lane up or down from wherever he is heading.
@@ -3608,6 +3674,46 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         stride(from: 0, to: flat.count - 1, by: 2).map { CGPoint(x: flat[$0], y: flat[$0 + 1]) }
     }
 
+    /// What an acorn is tested against: Benny on the rocket, the rocket and the
+    /// rider as two outlines, in scene coordinates.
+    ///
+    /// Hung on the flier, not the drawing. The bob, the pitch and the poses
+    /// move only the picture, so what can be hit is always the serious pose
+    /// sitting in his lane — a few units of bob never decide a run, and the
+    /// nose of a lane change never reaches into the next lane early.
+    private var flierOutlines: [[CGPoint]] {
+        guard let flier = childNode(withName: "flier") else { return [] }
+        return Self.flierShapes.map { HitTest.moved($0, by: flier.position) }
+    }
+
+    /// `HitShapes.flier` in scene units from the flier's position, which is
+    /// the point the serious pose hangs from (`AngerArt.nose`), at the size
+    /// `wear` draws it.
+    private static let flierShapes: [[CGPoint]] = {
+        let width = Launch.houseWidth * LaunchArt.flyInHouses * AngerArt.widthInFlyFrames
+        let height = width / AngerArt.aspect
+        return HitShapes.flier.map { flat in
+            stride(from: 0, to: flat.count - 1, by: 2).map {
+                CGPoint(x: (flat[$0] - AngerArt.nose.x) * width,
+                        y: (flat[$0 + 1] - AngerArt.nose.y) * height)
+            }
+        }
+    }()
+
+    /// How far the outlines reach behind and ahead of the flier. The back of
+    /// it is where an acorn has got past him.
+    private static let flierReach: ClosedRange<CGFloat> = {
+        let xs = flierShapes.flatMap { $0.map(\.x) }
+        return (xs.min() ?? 0)...(xs.max() ?? 0)
+    }()
+
+    /// Halfway between the bottom of the outlines and the top, above the
+    /// flier: the height an acorn flies at in his lane.
+    private static let flierMiddle: CGFloat = {
+        let ys = flierShapes.flatMap { $0.map(\.y) }
+        return ((ys.min() ?? 0) + (ys.max() ?? 0)) / 2
+    }()
+
     /// Whether Benny's outline overlaps an obstacle's solid, the solid being
     /// in the coordinates of a node at `position`.
     private static func touches(_ outline: [CGPoint], _ solid: ObstacleSolid, at position: CGPoint) -> Bool {
@@ -3683,6 +3789,15 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         let unmeasured = pendingObstacle
         pendingObstacle = nil
         guard !isGameOver else { return }
+        // In the sky the only thing to hit is an acorn, judged the way a jump
+        // prop is: his outlines against its disc, every frame, after `update`
+        // has moved it — so it sees exactly what this frame will draw.
+        if isFlying {
+            if let squadron, squadron.acorn(touching: flierOutlines) != nil {
+                hitByAcorn()
+            }
+            return
+        }
         if let unmeasured {
             crash(into: unmeasured.node)
         } else if let obstacle = obstacleUnderDog() {
@@ -3695,6 +3810,14 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         if let lab = HitboxLab.shared, lab.observeObstacleHit() { return }
         note("crash into \((obstacle?.userData?["labPiece"] as? String) ?? "obstacle")")
         #endif
+        endGame()
+    }
+
+    /// An acorn has hit him, and the run ends the way a crash on the ground
+    /// ends it: the sound, the haptic, the flash and "Tap to retry". The acorn
+    /// is left where it struck, frozen with everything else.
+    private func hitByAcorn() {
+        note("hit by an acorn")
         endGame()
     }
 
@@ -3821,7 +3944,9 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         scenery.isPaused = true
         // He is still flying when the phase runs out, and a frozen scene with
         // one thing in it still moving reads as the game having lost track.
+        // The same goes for the squirrel and whatever it has thrown.
         childNode(withName: "flier")?.isPaused = true
+        squadron?.isPaused = true
         // Otherwise he keeps galloping on the spot in the frozen scene.
         //
         // The gait is *removed* rather than the node paused. Pausing the node
@@ -4155,6 +4280,25 @@ extension GameScene {
             jump()
         }
     }
+
+    /// `-AutoDodge`, with `-AutoPlay`: AutoPlay carries on into phase two and
+    /// moves Benny out of the lane each wind-up is aimed at, after a reaction a
+    /// person might manage, so a long run can be watched with nobody at the
+    /// screen. Without it he sits in his lane and the squirrel gets him sooner
+    /// or later, which is the other thing worth watching.
+    static let autoDodges = HitboxLab.arguments.contains("-AutoDodge")
+    private static let autoDodgeReaction: TimeInterval = 0.35
+
+    func autoDodge(from threatened: Int) {
+        guard Self.autoDodges, let lane = flightLane, lane == threatened else { return }
+        let top = Flight.laneHeights.count - 1
+        let step = lane == 0 ? 1 : lane == top ? -1 : (Bool.random() ? 1 : -1)
+        run(.sequence([
+            .wait(forDuration: Self.autoDodgeReaction),
+            .run { [weak self] in self?.changeLane(by: step) },
+        ]), withKey: "autoDodge")
+    }
+
     func labJump() { jump() }
     func labSlide() { slide() }
     /// A swipe down through the same routing a finger gets: a slide on the

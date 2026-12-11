@@ -62,5 +62,17 @@ extension GameScene {
         static let logStack: [CGFloat] = [-0.4500, 0.0000, 0.4680, 0.0000, 0.4680, 0.5275, 0.3394, 0.9110, -0.2882, 0.9110, -0.3439, 0.8581, -0.3734, 0.7845, -0.4500, 0.4895]
         // stump: 8 corners, 1% of the solid was empty air
         static let stump: [CGFloat] = [-0.4750, 0.0000, 0.4750, 0.0000, 0.4750, 0.8088, 0.4567, 0.8724, 0.3442, 0.9470, -0.2951, 0.9470, -0.3629, 0.9283, -0.4750, 0.8598]
+
+        /// Benny on the rocket in phase two, the serious pose: fractions of its
+        /// canvas, x from the left edge and y up from the bottom. Two pieces,
+        /// the rocket and the rider, fitted apart so the air between them stays
+        /// out. The flame, the speed lines, his tail and the fin tips are left
+        /// out of the boxes they were cut from.
+        static let flier: [[CGFloat]] = [
+            [0.3262, 0.0171, 0.7375, 0.0171, 0.8188, 0.0530, 0.8896, 0.1134, 0.9471, 0.1899, 0.9471, 0.2509, 0.7950, 0.4328, 0.3262, 0.4328],
+            // rocket: 8 corners, 11% of the box was empty air
+            [0.3748, 0.3888, 0.8240, 0.3888, 0.8978, 0.6322, 0.8355, 0.8240, 0.7325, 0.9120, 0.6091, 0.9120, 0.3748, 0.6015],
+            // rider: 7 corners, 23% of the box was empty air
+        ]
     }
 }

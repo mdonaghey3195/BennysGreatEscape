@@ -573,13 +573,16 @@ extension GameScene {
     ///
     /// Off, the flight ends on the "To be continued…" card exactly as 1.0 does,
     /// so `master` can ship at any point while this is half done. On, Benny takes
-    /// the lanes once the standoff is over, and there is no end yet: the back
-    /// button is the way out.
+    /// the lanes once the standoff is over and a squirrel comes after him,
+    /// throwing acorns along them: every acorn that gets past him scores, and
+    /// the first one that hits him ends the run (see `SquirrelSquadron`).
     ///
     /// Off unless asked for. `-PhaseTwo` in the scheme's arguments, or in
     /// `lab.args` (see `HitboxLab.arguments`), turns it on in a Debug build, and a
-    /// Release build never reads either. The stage gates and the dials on the
-    /// planning board land here as the squirrels arrive.
+    /// Release build never reads either.
+    ///
+    /// The numbers below are the planning board's opening dials. The squirrel
+    /// is drawn with plain shapes until its art arrives.
     enum Squadron {
         static var enabled: Bool {
             #if DEBUG
@@ -588,6 +591,61 @@ extension GameScene {
             return false
             #endif
         }
+
+        /// How long after the lanes go live the squirrel comes in: a breather,
+        /// since the player has only just been handed the controls.
+        static let firstSquirrelAfter: TimeInterval = 1.0
+
+        /// Where the squirrel works from: across the screen from Benny, far
+        /// enough that an acorn has about 430 units to cover to reach him, and
+        /// clear of the score in the top corner.
+        static let perchX: CGFloat = 640
+
+        /// It flies in from off the right edge, eased out, so it arrives.
+        static let enterFromX: CGFloat = 880
+        static let entry: TimeInterval = 0.8
+
+        /// One throw, beat by beat: hop to the lane, settle, wind up (the
+        /// stage's `windUp`), fire, recover. At the opening's numbers that is
+        /// an acorn every 1.5 s, the board's "a threat every" dial.
+        static let hop: TimeInterval = 0.35
+        static let settle: TimeInterval = 0.15
+        static let recover: TimeInterval = 0.4
+
+        /// The dials that change as a run goes on, by acorns thrown.
+        ///
+        /// The board's first two stages, both one squirrel. It hops lanes at
+        /// random and throws slowly; from the tenth acorn it goes to whichever
+        /// lane Benny is in — so he can bait it there and leave. The stages
+        /// with two and three squirrels come with milestone 3.
+        ///
+        /// `windUp` is the tell, from the squirrel taking aim to the acorn
+        /// leaving the cannon. With the acorn's flight on top it is all the
+        /// warning a player gets: 0.6 s + 430 units at 500 a second is about
+        /// 1.46 s at the opening, against the board's 1.4.
+        struct Stage {
+            let fromAcorn: Int
+            let windUp: TimeInterval
+            let acornSpeed: CGFloat
+            let followsBenny: Bool
+        }
+        static let stages: [Stage] = [
+            Stage(fromAcorn: 0, windUp: 0.6, acornSpeed: 500, followsBenny: false),
+            Stage(fromAcorn: 10, windUp: 0.55, acornSpeed: 560, followsBenny: true),
+        ]
+        static func stage(at acorn: Int) -> Stage {
+            stages.last { $0.fromAcorn <= acorn } ?? stages[0]
+        }
+
+        /// An acorn as drawn, and as it hits. A little smaller as it hits, so
+        /// one that only grazes him doesn't end the run (the board's
+        /// "forgiving hitboxes"); Benny's own outline already leaves out the
+        /// flame, his tail and the fin tips (`HitShapes.flier`).
+        static let acornRadius: CGFloat = 9
+        static let acornHitRadius: CGFloat = 7
+
+        /// How fast an acorn turns over in flight, in turns a second.
+        static let acornSpin: CGFloat = 1.5
     }
 
 
