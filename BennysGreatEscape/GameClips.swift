@@ -573,9 +573,10 @@ extension GameScene {
     ///
     /// Off, the flight ends on the "To be continued…" card exactly as 1.0 does,
     /// so `master` can ship at any point while this is half done. On, Benny takes
-    /// the lanes once the standoff is over and a squirrel comes after him,
-    /// throwing acorns along them: every acorn that gets past him scores, and
-    /// the first one that hits him ends the run (see `SquirrelSquadron`).
+    /// the lanes once the standoff is over and the squirrels come after him —
+    /// one, then two, then three — throwing acorns along them: every acorn that
+    /// gets past him scores, and the first one that hits him ends the run (see
+    /// `SquirrelSquadron`).
     ///
     /// Off unless asked for. `-PhaseTwo` in the scheme's arguments, or in
     /// `lab.args` (see `HitboxLab.arguments`), turns it on in a Debug build, and a
@@ -602,41 +603,83 @@ extension GameScene {
         /// "Best" in the top lane on the tallest phones (simulator, Dec 2026).
         static let perchX: CGFloat = 620
 
-        /// It flies in from off the right edge, eased out, so it arrives.
+        /// A squirrel flies in from off the right edge, eased out, so it arrives.
         static let enterFromX: CGFloat = 880
         static let entry: TimeInterval = 0.8
 
-        /// One throw, beat by beat: hop to the lane, settle, wind up (the
-        /// stage's `windUp`), fire, recover. At the opening's numbers that is
-        /// an acorn every 1.5 s, the board's "a threat every" dial.
+        /// A throw, beat by beat: the squirrel hops to the lane and settles
+        /// (`hop` + `settle`, the lead every throw gets, hop or not), winds up
+        /// (the stage's `windUp`), fires and recovers. The next throw is a
+        /// stage's `beat` after the last one began.
         static let hop: TimeInterval = 0.35
         static let settle: TimeInterval = 0.15
-        static let recover: TimeInterval = 0.4
+        static let recover: TimeInterval = 0.3
 
-        /// The dials that change as a run goes on, by acorns thrown.
+        /// A hop swings out to the right, behind the others, and back, so a
+        /// squirrel hopping past another never draws through it.
+        static let hopArc: CGFloat = 48
+
+        /// When a squirrel joins, everything already planned goes first, then
+        /// it flies in and nobody throws for this long: the board's
+        /// "breathers", so the player can take in the new one.
+        static let breather: TimeInterval = 2.0
+
+        /// How the squirrels share out the throws in a stage. The names are the
+        /// planning board's, and they go in the notes.
+        enum Plan: String {
+            /// One squirrel, hopping to either other lane at random.
+            case hopsAtRandom = "one squirrel, hopping"
+            /// One squirrel, going to Benny's lane: bait it there, then leave.
+            case followsBenny = "one squirrel, following"
+            /// Two: one holds a lane and moves on now and then; the other
+            /// hops, half the time to Benny's lane. They take turns.
+            case holdAndHop = "two squirrels, one holds, one hops"
+            /// Three, one to a lane, one throw a beat, Benny's lane likeliest.
+            case takingTurns = "three squirrels, taking turns"
+            /// Three: pairs, stairs, switchbacks, singles, and two swapping
+            /// lanes now and then.
+            case drills = "three squirrels, pairs, stairs, switchbacks"
+        }
+
+        /// The board's run, stage by stage, by acorns thrown.
         ///
-        /// The board's first two stages, both one squirrel. It hops lanes at
-        /// random and throws slowly; from the tenth acorn it goes to whichever
-        /// lane Benny is in — so he can bait it there and leave. The stages
-        /// with two and three squirrels come with milestone 3.
-        ///
-        /// `windUp` is the tell, from the squirrel taking aim to the acorn
-        /// leaving the cannon. With the acorn's flight on top it is all the
-        /// warning a player gets: 0.6 s + 420 units at 500 a second is about
-        /// 1.44 s at the opening, against the board's 1.4.
+        /// `windUp` is the tell, from a squirrel taking aim to its acorn
+        /// leaving the cannon; with the acorn's flight on top (about 420
+        /// units) it is all the warning a player gets: 1.44 s at the opening,
+        /// 1.05 s at the end, against the board's 1.4 and 1.1. `gap` is the
+        /// shortest window he is ever asked to slip through between two
+        /// acorns: the board's "gap window", 600 ms down to 400 ms.
         struct Stage {
             let fromAcorn: Int
+            let squirrels: Int
+            let beat: TimeInterval
             let windUp: TimeInterval
             let acornSpeed: CGFloat
-            let followsBenny: Bool
+            let gap: TimeInterval
+            let plan: Plan
         }
         static let stages: [Stage] = [
-            Stage(fromAcorn: 0, windUp: 0.6, acornSpeed: 500, followsBenny: false),
-            Stage(fromAcorn: 10, windUp: 0.55, acornSpeed: 560, followsBenny: true),
+            Stage(fromAcorn: 0, squirrels: 1, beat: 1.5, windUp: 0.6, acornSpeed: 500, gap: 0.6, plan: .hopsAtRandom),
+            Stage(fromAcorn: 10, squirrels: 1, beat: 1.45, windUp: 0.55, acornSpeed: 560, gap: 0.6, plan: .followsBenny),
+            Stage(fromAcorn: 20, squirrels: 2, beat: 1.2, windUp: 0.55, acornSpeed: 600, gap: 0.5, plan: .holdAndHop),
+            Stage(fromAcorn: 35, squirrels: 3, beat: 1.05, windUp: 0.5, acornSpeed: 650, gap: 0.45, plan: .takingTurns),
+            Stage(fromAcorn: 50, squirrels: 3, beat: 0.95, windUp: 0.45, acornSpeed: 700, gap: 0.4, plan: .drills),
         ]
         static func stage(at acorn: Int) -> Stage {
             stages.last { $0.fromAcorn <= acorn } ?? stages[0]
         }
+
+        /// The person the fairness check plans for (`SquadronFairness`): how
+        /// long from a tell to his swipe, and how long a lane takes him,
+        /// swipe and all.
+        static let reaction: TimeInterval = 0.3
+        static let laneMove: TimeInterval = 0.18
+
+        /// The board's "never" list, in numbers: an escape across two lanes
+        /// gets at least a second of warning, and no gap window is ever under
+        /// 180 ms. (Never all three lanes at once is the check itself.)
+        static let twoLaneWarning: TimeInterval = 1.0
+        static let shortestGap: TimeInterval = 0.18
 
         /// An acorn as drawn, and as it hits. A little smaller as it hits, so
         /// one that only grazes him doesn't end the run (the board's

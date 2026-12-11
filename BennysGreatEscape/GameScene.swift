@@ -2494,9 +2494,10 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         // rhythm on them — on the clamped `delta`, so a stalled frame slows an
         // acorn rather than jumping it through him.
         if isFlying {
-            if let squadron, let flier = childNode(withName: "flier") {
-                squadron.step(delta, passLine: flier.position.x + Self.flierReach.lowerBound)
-            }
+            squadron?.step(delta)
+            #if DEBUG
+            autoDodgeStep()
+            #endif
             return
         }
 
@@ -3421,24 +3422,35 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         flightBaseY + Flight.laneHeights[lane] - Flight.standoffHeight
     }
 
-    /// The squirrel, a moment after the lanes go live, and from then on it is
-    /// the run: every acorn that gets past Benny is a point on top of the
+    /// The squirrels, a moment after the lanes go live, and from then on they
+    /// are the run: every acorn that gets past Benny is a point on top of the
     /// hundred, and the first that hits him ends it (`didSimulatePhysics`).
     ///
     /// The acorns fly through the middle of his outline in each lane, from fin
-    /// to ear tip, so one in his lane is a hit at any point in his bob.
+    /// to ear tip, so one in his lane is a hit at any point in his bob. The
+    /// squadron is told where the front and back of his outline are, so it can
+    /// work out to the frame when each acorn will be over him.
     private func startSquadron() {
+        guard let flier = childNode(withName: "flier") else { return }
         let lanes = Flight.laneHeights.indices.map { laneY($0) + Self.flierMiddle }
-        let squadron = SquirrelSquadron(lanes: lanes) { [weak self] in self?.flightLane }
+        #if DEBUG
+        let from = HitboxLab.argument("-SquadronFrom").flatMap { Int($0) } ?? 0
+        autoDodgeReset()
+        #else
+        let from = 0
+        #endif
+        let squadron = SquirrelSquadron(
+            lanes: lanes,
+            bennyFront: flier.position.x + Self.flierReach.upperBound,
+            bennyBack: flier.position.x + Self.flierReach.lowerBound,
+            startingAt: from
+        ) { [weak self] in self?.flightLane }
         squadron.onDodged = { [weak self] in
             guard let self, !self.isGameOver else { return }
             self.score += 1
             self.onScoreChange?(self.score)
         }
         squadron.note = { [weak self] in self?.note($0) }
-        #if DEBUG
-        squadron.onWindUp = { [weak self] lane in self?.autoDodge(from: lane) }
-        #endif
         // Over Benny, so an acorn that hits him is drawn hitting him.
         squadron.zPosition = 11
         addChild(squadron)
@@ -4282,21 +4294,64 @@ extension GameScene {
     }
 
     /// `-AutoDodge`, with `-AutoPlay`: AutoPlay carries on into phase two and
-    /// moves Benny out of the lane each wind-up is aimed at, after a reaction a
-    /// person might manage, so a long run can be watched with nobody at the
-    /// screen. Without it he sits in his lane and the squirrel gets him sooner
+    /// dodges the way a person would, so a long run can be watched with nobody
+    /// at the screen. It sees a throw only a reaction after its wind-up
+    /// starts, then heads, a swipe at a time, for the lane whose next acorn is
+    /// furthest off, if the way there is clear. The bot the squadron's dials
+    /// were tuned against, in a model of the same rules, got through every
+    /// stage. Without it Benny sits in his lane and the squirrels get him sooner
     /// or later, which is the other thing worth watching.
     static let autoDodges = HitboxLab.arguments.contains("-AutoDodge")
     private static let autoDodgeReaction: TimeInterval = 0.35
+    private static var autoDodgeLook: TimeInterval = 0
+    private static var autoDodgeSwipe: TimeInterval = -1
 
-    func autoDodge(from threatened: Int) {
-        guard Self.autoDodges, let lane = flightLane, lane == threatened else { return }
-        let top = Flight.laneHeights.count - 1
-        let step = lane == 0 ? 1 : lane == top ? -1 : (Bool.random() ? 1 : -1)
-        run(.sequence([
-            .wait(forDuration: Self.autoDodgeReaction),
-            .run { [weak self] in self?.changeLane(by: step) },
-        ]), withKey: "autoDodge")
+    /// A new squadron's clock starts at nought.
+    func autoDodgeReset() {
+        Self.autoDodgeLook = 0
+        Self.autoDodgeSwipe = -1
+    }
+
+    func autoDodgeStep() {
+        guard Self.autoDodges, !isGameOver, let squadron, let here = flightLane else { return }
+        let now = squadron.now
+        guard now >= Self.autoDodgeLook else { return }
+        Self.autoDodgeLook = now + 0.05
+
+        let known = squadron.threats().filter { $0.tell <= now - Self.autoDodgeReaction && $0.end > now }
+        guard !known.isEmpty else { return }
+
+        func nextDanger(_ lane: Int) -> TimeInterval {
+            known.filter { $0.lane == lane }.map(\.start).min() ?? .infinity
+        }
+        // Every lane he would cross, and the one he would end in, is clear
+        // until he could be past it.
+        func clear(to lane: Int) -> Bool {
+            let step = lane > here ? 1 : -1
+            var crossing = here + step
+            var away = 1
+            while true {
+                let by = now + Squadron.laneMove * TimeInterval(away) + 0.05
+                if known.contains(where: { $0.lane == crossing && $0.start <= by }) { return false }
+                if crossing == lane { return true }
+                crossing += step
+                away += 1
+            }
+        }
+
+        var best = here
+        var bestScore = nextDanger(here)
+        for lane in Flight.laneHeights.indices where lane != here {
+            let score = nextDanger(lane) - 0.15 * TimeInterval(abs(lane - here))
+            if score > bestScore + 0.05 && clear(to: lane) {
+                best = lane
+                bestScore = score
+            }
+        }
+        if best != here && now - Self.autoDodgeSwipe >= 0.12 {
+            changeLane(by: best > here ? 1 : -1)
+            Self.autoDodgeSwipe = now
+        }
     }
 
     func labJump() { jump() }
