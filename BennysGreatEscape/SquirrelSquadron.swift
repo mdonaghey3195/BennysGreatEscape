@@ -115,9 +115,10 @@ final class SquirrelSquadron: SKNode {
     /// The stage's squirrels fly in after `delay`, each to a lane of its own,
     /// and the first decision is made as they arrive.
     func begin(after delay: TimeInterval) {
-        var free = Array(lanes.indices).shuffled()
+        var free = Array(lanes.indices)
         for _ in 0..<min(stage.squirrels, lanes.count) {
-            addSquirrel(in: free.removeFirst(), arrivingAfter: delay)
+            let lane = free.remove(at: Int.random(in: free.indices))
+            addSquirrel(in: lane, arrivingAfter: delay)
         }
         nextDecision = now + delay + Dials.entry
         note?("\(stage.plan.rawValue), from acorn \(thrown)")
@@ -328,7 +329,8 @@ final class SquirrelSquadron: SKNode {
             holderTurn = true
             let targets = all.filter { $0 != hold }
             let lane = benny != hold && Bool.random() ? benny : (targets.randomElement() ?? benny)
-            var option = Option(name: "hop to \(lane)", shots: [(lane, hopper, 0)])
+            let name = squirrels[hopper].lane == lane ? "hopper stays, \(lane)" : "hop to \(lane)"
+            var option = Option(name: name, shots: [(lane, hopper, 0)])
             if holderThrows % 4 == 0, let spare = all.first(where: { $0 != hold && $0 != lane }) {
                 // Every fourth turn the holder moves on, to the lane the
                 // hopper isn't going to.
