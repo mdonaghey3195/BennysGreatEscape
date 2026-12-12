@@ -90,6 +90,29 @@ final class Leaderboard: ObservableObject {
 
     // MARK: - Posting a run
 
+    /// A run played with one of the debug shortcuts on: a launch moved down
+    /// from 100 (`-LaunchAt`, or `Launch.debugAtScore`), phase two before it
+    /// ships (`-PhaseTwo`, which `-SquadronFrom` needs), or the game playing
+    /// itself (`-AutoPlay`, which `-AutoDodge` needs).
+    ///
+    /// None of those scores is one a player could get: the shipping game ends
+    /// at 100, and a launch at 5 puts phase two's end at 105. And Game Center
+    /// has no sandbox, so a run from Xcode posts to the same board every player
+    /// sees. A test run's score therefore stays off the board, and out of the
+    /// device's best as well, so the best on the title screen stays a real one.
+    ///
+    /// Debug builds only. A Release build can't switch any of them on, so every
+    /// run it plays counts.
+    static var isTestRun: Bool {
+        #if DEBUG
+        return GameScene.Launch.trigger != GameScene.Launch.atScore
+            || GameScene.Squadron.enabled
+            || GameScene.autoplays
+        #else
+        return false
+        #endif
+    }
+
     /// Fire and forget, and deliberately so.
     ///
     /// This is called from the crash, with the retry prompt already on screen.

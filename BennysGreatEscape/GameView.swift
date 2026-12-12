@@ -127,12 +127,18 @@ struct GameView: View {
             // `Leaderboard.submit` holds that first score until it is signed in.
             scene.onScoreChange = { score = $0 }
             scene.onGameOver = {
-                bestScore = max(bestScore, $0)
-                // Every run, not just the ones that beat the local best. Game
-                // Center keeps the higher of the two itself, and posting
-                // unconditionally means a score still reaches the board on a
-                // device whose `bestScore` was wiped by a restore.
-                Leaderboard.shared.submit($0)
+                if Leaderboard.isTestRun {
+                    // Played with a debug shortcut on: a score no player could
+                    // get, kept off the board and out of the best.
+                    scene.note("test run: \($0) kept off the board and the best")
+                } else {
+                    bestScore = max(bestScore, $0)
+                    // Every run, not just the ones that beat the local best.
+                    // Game Center keeps the higher of the two itself, and
+                    // posting unconditionally means a score still reaches the
+                    // board on a device whose `bestScore` was wiped by a restore.
+                    Leaderboard.shared.submit($0)
+                }
                 Music.shared.duck()
             }
             scene.onRetry = { Music.shared.unduck() }
