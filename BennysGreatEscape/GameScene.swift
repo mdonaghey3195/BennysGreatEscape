@@ -3424,7 +3424,10 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
 
     /// The squirrels, a moment after the lanes go live, and from then on they
     /// are the run: every acorn that gets past Benny is a point on top of the
-    /// hundred, and the first that hits him ends it (`didSimulatePhysics`).
+    /// hundred, the first that hits him ends it (`didSimulatePhysics`), and a
+    /// hundred of them end it the other way, on the "To be continued…" card.
+    /// `-SquadronFrom 50` in a Debug build starts it fifty points in, with
+    /// that stage's squirrels, for trying the later stages.
     ///
     /// The acorns fly through the middle of his outline in each lane, from fin
     /// to ear tip, so one in his lane is a hit at any point in his bob. The
@@ -3449,6 +3452,9 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
             guard let self, !self.isGameOver else { return }
             self.score += 1
             self.onScoreChange?(self.score)
+        }
+        squadron.onFinished = { [weak self] in
+            self?.endGame(crashed: false, finale: true)
         }
         squadron.note = { [weak self] in self?.note($0) }
         // Over Benny, so an acorn that hits him is drawn hitting him.
@@ -4294,63 +4300,31 @@ extension GameScene {
     }
 
     /// `-AutoDodge`, with `-AutoPlay`: AutoPlay carries on into phase two and
-    /// dodges the way a person would, so a long run can be watched with nobody
-    /// at the screen. It sees a throw only a reaction after its wind-up
-    /// starts, then heads, a swipe at a time, for the lane whose next acorn is
-    /// furthest off, if the way there is clear. The bot the squadron's dials
-    /// were tuned against, in a model of the same rules, got through every
-    /// stage. Without it Benny sits in his lane and the squirrels get him sooner
-    /// or later, which is the other thing worth watching.
+    /// dodges the way a careful person would, so a whole run can be watched
+    /// with nobody at the screen. It sees a throw only a reaction after its
+    /// wind-up starts — the same reaction the fairness check allows a player
+    /// — and plans its way through what it has seen (`SquadronBot`). Without
+    /// it Benny sits in his lane and the squirrels get him sooner or later,
+    /// which is the other thing worth watching.
     static let autoDodges = HitboxLab.arguments.contains("-AutoDodge")
-    private static let autoDodgeReaction: TimeInterval = 0.35
     private static var autoDodgeLook: TimeInterval = 0
-    private static var autoDodgeSwipe: TimeInterval = -1
 
     /// A new squadron's clock starts at nought.
     func autoDodgeReset() {
         Self.autoDodgeLook = 0
-        Self.autoDodgeSwipe = -1
     }
 
     func autoDodgeStep() {
-        guard Self.autoDodges, !isGameOver, let squadron, let here = flightLane else { return }
+        guard Self.autoDodges, !isGameOver, let squadron, let here = flightLane,
+              let flier = childNode(withName: "flier"), flier.action(forKey: "lane") == nil else { return }
         let now = squadron.now
         guard now >= Self.autoDodgeLook else { return }
         Self.autoDodgeLook = now + 0.05
 
-        let known = squadron.threats().filter { $0.tell <= now - Self.autoDodgeReaction && $0.end > now }
-        guard !known.isEmpty else { return }
-
-        func nextDanger(_ lane: Int) -> TimeInterval {
-            known.filter { $0.lane == lane }.map(\.start).min() ?? .infinity
-        }
-        // Every lane he would cross, and the one he would end in, is clear
-        // until he could be past it.
-        func clear(to lane: Int) -> Bool {
-            let step = lane > here ? 1 : -1
-            var crossing = here
-            var away = 0
-            repeat {
-                crossing += step
-                away += 1
-                let by = now + Squadron.laneMove * TimeInterval(away) + 0.05
-                if known.contains(where: { $0.lane == crossing && $0.start <= by }) { return false }
-            } while crossing != lane
-            return true
-        }
-
-        var best = here
-        var bestScore = nextDanger(here)
-        for lane in Flight.laneHeights.indices where lane != here {
-            let score = nextDanger(lane) - 0.15 * TimeInterval(abs(lane - here))
-            if score > bestScore + 0.05 && clear(to: lane) {
-                best = lane
-                bestScore = score
-            }
-        }
-        if best != here && now - Self.autoDodgeSwipe >= 0.12 {
-            changeLane(by: best > here ? 1 : -1)
-            Self.autoDodgeSwipe = now
+        let known = squadron.threats().filter { $0.tell <= now - Squadron.reaction && $0.end > now }
+        if let lane = SquadronBot.nextLane(from: here, threats: known, now: now,
+                                           lanes: Flight.laneHeights.count, laneChange: Flight.laneChange) {
+            changeLane(by: lane > here ? 1 : -1)
         }
     }
 

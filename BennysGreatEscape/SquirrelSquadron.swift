@@ -3,9 +3,10 @@
 //  Benny's Great Escape
 //
 //  Phase two's attackers: squirrels in cannon saucers, firing acorns along the
-//  lanes at Benny. One to start, a second at 20 acorns and a third at 35, with
-//  the throws coming closer together and, from 50, in patterns: the planning
-//  board's run, stage by stage (`GameScene.Squadron.stages`).
+//  lanes at Benny for a hundred points. One squirrel chases him to start, a
+//  second joins at 10 points and a third at 25; from 50 two fire at once, and
+//  from 75 all three, at three speeds. The planning board's run, stage by
+//  stage (`GameScene.Squadron.stages`). At the hundredth point they fly off.
 //
 //  It is a conductor as much as a squadron. A beat at a time it decides who
 //  throws where, and it checks every plan is one a person could get through
@@ -14,7 +15,7 @@
 //
 //  The scene steps it each frame (`step`), asks whether an acorn is touching
 //  Benny (`acorn(touching:)`), and hears from it when one has got past him
-//  (`onDodged`).
+//  (`onDodged`) and when the run is over (`onFinished`).
 //
 
 import SpriteKit
@@ -51,6 +52,9 @@ final class SquirrelSquadron: SKNode {
     /// Once for each acorn that gets all the way past Benny.
     var onDodged: (() -> Void)?
 
+    /// Once, when the last point is in and the squirrels have flown off.
+    var onFinished: (() -> Void)?
+
     /// The scene's `note`, so the hitch log and the debug notes can say what
     /// the squadron was doing.
     var note: ((String) -> Void)?
@@ -64,24 +68,32 @@ final class SquirrelSquadron: SKNode {
     private var squirrels: [Squirrel] = []
     private var pending: [Throw] = []
     private var acorns: [Acorn] = []
-    private var thrown: Int
+
+    /// Points into phase two: an acorn past Benny is one, counted from 0, or
+    /// from a debug start (`-SquadronFrom`). The stages go by it.
+    private var points: Int
+    /// Acorns thrown, for the notes.
+    private var thrown = 0
     private var stage: Dials.Stage
     private var nextDecision: TimeInterval = .infinity
-    private var holderTurn = true
-    private var holderThrows = 0
+    /// When the card is due, once the squirrels are flying off.
+    private var finishAt: TimeInterval?
+    private var hasFinished = false
 
     /// Where every acorn leaves from: the muzzle of a cannon at rest on a
     /// squirrel on its perch. The cannon's aim and kick are only drawing.
     private static let muzzleX = Dials.perchX + Squirrel.cannonRest.x + Squirrel.muzzle.x
 
     /// A throw decided on: who, along which lane, when the wind-up starts and
-    /// when the acorn leaves.
+    /// when the acorn leaves, and how fast it goes.
     private struct Throw {
         let lane: Int
         let squirrel: Int
         let tell: TimeInterval
         let fire: TimeInterval
         let speed: CGFloat
+        /// The fast one of three at once, which looks it.
+        let fast: Bool
         var told = false
     }
 
@@ -94,16 +106,17 @@ final class SquirrelSquadron: SKNode {
         var passed = false
     }
 
-    /// `acorn` is where the run starts counting from: 0, or later for a debug
-    /// start (`-SquadronFrom`).
-    init(lanes: [CGFloat], bennyFront: CGFloat, bennyBack: CGFloat, startingAt acorn: Int,
+    /// `points` is where the run starts counting from: 0, or later for a
+    /// debug start (`-SquadronFrom`).
+    init(lanes: [CGFloat], bennyFront: CGFloat, bennyBack: CGFloat, startingAt points: Int,
          bennyLane: @escaping () -> Int?) {
+        let start = min(max(points, 0), Dials.length - 1)
         self.lanes = lanes
         self.bennyFront = bennyFront
         self.bennyBack = bennyBack
         self.bennyLane = bennyLane
-        self.thrown = acorn
-        self.stage = Dials.stage(at: acorn)
+        self.points = start
+        self.stage = Dials.stage(at: start)
         super.init()
         name = "squadron"
     }
@@ -121,13 +134,19 @@ final class SquirrelSquadron: SKNode {
             addSquirrel(in: lane, arrivingAfter: delay)
         }
         nextDecision = now + delay + Dials.entry
-        note?("\(stage.plan.rawValue), from acorn \(thrown)")
+        noteStage()
+    }
+
+    private func noteStage() {
+        let who = ["no squirrels", "one squirrel", "two squirrels", "three squirrels"][min(stage.squirrels, 3)]
+        note?("\(who), \(stage.plan.rawValue), from \(points) points")
     }
 
     // MARK: - The clock
 
     /// One frame: squirrels glide, wind-ups begin, acorns leave and fly, and
-    /// when the beat comes round the next throw is decided.
+    /// when the beat comes round the next throw is decided. Once the last
+    /// point is in, the squirrels fly off instead, and then it is over.
     func step(_ elapsed: TimeInterval) {
         now += elapsed
         for squirrel in squirrels {
@@ -137,8 +156,8 @@ final class SquirrelSquadron: SKNode {
         for i in pending.indices where !pending[i].told && now >= pending[i].tell {
             pending[i].told = true
             let t = pending[i]
-            squirrels[t.squirrel].windUp(over: t.fire - t.tell)
-            note?("wind-up, lane \(t.lane)")
+            squirrels[t.squirrel].windUp(over: t.fire - t.tell, fast: t.fast)
+            note?("wind-up, lane \(t.lane)\(t.fast ? ", fast" : "")")
         }
         let due = pending.filter { now >= $0.fire }
         if !due.isEmpty {
@@ -154,6 +173,7 @@ final class SquirrelSquadron: SKNode {
             acorn.node.position.x = Self.muzzleX - acorn.speed * CGFloat(now - acorn.fire)
             if !acorn.passed, acorn.node.position.x + Dials.acornRadius < bennyBack {
                 acorn.passed = true
+                points += 1
                 onDodged?()
             }
             if acorn.node.position.x < -2 * Dials.acornRadius {
@@ -164,7 +184,15 @@ final class SquirrelSquadron: SKNode {
         }
         acorns = kept
 
-        if now >= nextDecision {
+        if let finishAt {
+            if !hasFinished, now >= finishAt {
+                hasFinished = true
+                note?("phase two over at \(points) points")
+                onFinished?()
+            }
+        } else if points >= Dials.length, pending.isEmpty, !acorns.contains(where: { !$0.passed }) {
+            flyOff()
+        } else if now >= nextDecision {
             decide()
         }
     }
@@ -206,24 +234,54 @@ final class SquirrelSquadron: SKNode {
         return (fire + TimeInterval(toFront / speed), fire + TimeInterval(toBack / speed))
     }
 
+    /// The last point is in: back off the way they came, a little higher, and
+    /// the card a moment after the last one is gone.
+    private func flyOff() {
+        var gone = now
+        for squirrel in squirrels {
+            let start = max(now, squirrel.busyUntil)
+            squirrel.glide(to: CGPoint(x: Dials.enterFromX, y: lanes[squirrel.lane] + 40), from: start,
+                           over: Dials.flyOff, arc: 0, easeOut: false)
+            gone = max(gone, start + Dials.flyOff)
+        }
+        finishAt = gone + Dials.afterFlyOff
+        note?("squirrels flying off")
+    }
+
     // MARK: - Deciding
 
-    /// What a decision can come to: throws, by which squirrel along which lane
-    /// how long after the first wind-up; squirrels sent to other lanes
+    /// One acorn of a plan: who throws it along which lane, how long after
+    /// the plan's first wind-up, and how fast.
+    private struct Shot {
+        let lane: Int
+        let squirrel: Int
+        var after: TimeInterval = 0
+        let speed: CGFloat
+        var fast = false
+    }
+
+    /// What a decision can come to: shots; squirrels sent to other lanes
     /// without throwing; and when the next decision is, if not a beat after
     /// the last wind-up.
     private struct Option {
         let name: String
-        var shots: [(lane: Int, squirrel: Int, after: TimeInterval)] = []
+        var shots: [Shot] = []
         var moves: [(squirrel: Int, lane: Int)] = []
         var pause: TimeInterval?
     }
 
     /// The next throw, or a squirrel joining. The stage's plan offers its
-    /// options, likeliest first and gentlest last; the first that the
-    /// squirrels are free for and that is fair is the one.
+    /// options, likeliest first and gentlest last; the first that fits in the
+    /// points left, that the squirrels are free for and that is fair is the
+    /// one. Nothing is planned past the hundredth point, so the run ends on
+    /// it exactly.
     private func decide() {
-        let next = Dials.stage(at: thrown)
+        let remaining = Dials.length - points - pending.count - acorns.filter { !$0.passed }.count
+        guard remaining > 0 else {
+            nextDecision = .infinity
+            return
+        }
+        let next = Dials.stage(at: points)
         if next.squirrels > squirrels.count {
             // Everything planned goes first, then the newcomer flies in, then
             // a breather.
@@ -235,22 +293,22 @@ final class SquirrelSquadron: SKNode {
             let lane = lanes.indices.filter { !taken.contains($0) }.randomElement() ?? 0
             addSquirrel(in: lane, arrivingAfter: 0)
             stage = next
-            note?("\(stage.plan.rawValue), from acorn \(thrown)")
+            noteStage()
             nextDecision = now + Dials.entry + Dials.breather
             return
         }
-        if next.fromAcorn != stage.fromAcorn {
+        if next.from != stage.from {
             stage = next
-            note?("\(stage.plan.rawValue), from acorn \(thrown)")
+            noteStage()
         }
 
         let benny = bennyLane() ?? 1
         let lead = Dials.hop + Dials.settle
-        for option in options(benny: benny) {
-            let planned = option.shots.map { t -> Throw in
-                let tell = now + lead + t.after
-                return Throw(lane: t.lane, squirrel: t.squirrel, tell: tell,
-                             fire: tell + stage.windUp, speed: stage.acornSpeed)
+        for option in options(benny: benny) where option.shots.count <= remaining {
+            let planned = option.shots.map { shot -> Throw in
+                let tell = now + lead + shot.after
+                return Throw(lane: shot.lane, squirrel: shot.squirrel, tell: tell,
+                             fire: tell + stage.windUp, speed: shot.speed, fast: shot.fast)
             }
             guard squirrelsAreFree(for: planned) else { continue }
             if planned.isEmpty {
@@ -307,101 +365,138 @@ final class SquirrelSquadron: SKNode {
 
     /// The options a stage's plan offers, likeliest first.
     private func options(benny: Int) -> [Option] {
-        let all = Array(lanes.indices)
-        let others = all.filter { $0 != benny }
+        let speed = Dials.acornSpeed(at: points)
         switch stage.plan {
-        case .hopsAtRandom:
-            let squirrel = squirrels[0]
-            let lane = all.filter { $0 != squirrel.lane }.randomElement() ?? squirrel.lane
-            return [Option(name: "hop to \(lane)", shots: [(lane, 0, 0)])]
-
-        case .followsBenny:
-            return [Option(name: "after Benny, \(benny)", shots: [(benny, 0, 0)])]
-
-        case .holdAndHop:
-            let holder = 0, hopper = 1
-            let hold = squirrels[holder].lane
-            if holderTurn {
-                holderTurn = false
-                holderThrows += 1
-                return [Option(name: "hold \(hold)", shots: [(hold, holder, 0)])]
-            }
-            holderTurn = true
-            let targets = all.filter { $0 != hold }
-            let lane = benny != hold && Bool.random() ? benny : (targets.randomElement() ?? benny)
-            let name = squirrels[hopper].lane == lane ? "hopper stays, \(lane)" : "hop to \(lane)"
-            var option = Option(name: name, shots: [(lane, hopper, 0)])
-            if holderThrows % 4 == 0, let spare = all.first(where: { $0 != hold && $0 != lane }) {
-                // Every fourth turn the holder moves on, to the lane the
-                // hopper isn't going to.
-                option.moves = [(holder, spare)]
-            }
-            return [option]
-
-        case .takingTurns:
-            var pool = [benny, benny] + others
-            pool.shuffle()
-            var seen = Set<Int>()
-            var out: [Option] = []
-            for lane in pool where seen.insert(lane).inserted {
-                if let squirrel = squirrelIndex(in: lane) {
-                    out.append(Option(name: "turn, \(lane)", shots: [(lane, squirrel, 0)]))
-                }
-            }
-            return out
-
-        case .drills:
-            return drills(benny: benny, others: others)
+        case .chasing:
+            return chasing(benny: benny, speed: speed)
+        case .takingTurns, .twoAtOnce, .threeAtOnce:
+            return patterns(benny: benny, speed: speed)
         }
     }
 
-    /// The last stage's patterns: one picked at random, then the fallbacks —
-    /// a pair leaving each other lane open, and singles.
+    /// One or two squirrels after Benny: the one in his lane throws, and if
+    /// neither is, the one free soonest hops in.
+    private func chasing(benny: Int, speed: CGFloat) -> [Option] {
+        if let squirrel = squirrelIndex(in: benny) {
+            return [Option(name: "chase, \(benny)", shots: [Shot(lane: benny, squirrel: squirrel, speed: speed)])]
+        }
+        return squirrels.indices
+            .sorted { squirrels[$0].busyUntil < squirrels[$1].busyUntil }
+            .map { Option(name: "chase, hop to \(benny)", shots: [Shot(lane: benny, squirrel: $0, speed: speed)]) }
+    }
+
+    /// Three squirrels, one to a lane: a pattern picked by the stage's odds,
+    /// then the fallbacks — a turn each while they are taking turns, and
+    /// after that a pair leaving each other lane open, and singles.
     ///
     /// Stairs and switchbacks are spaced so the window between one acorn
     /// clearing Benny and the next arriving is the stage's gap, with room.
-    private func drills(benny: Int, others: [Int]) -> [Option] {
+    private func patterns(benny: Int, speed: CGFloat) -> [Option] {
         guard let squirrelFor = laneMap() else { return [] }
-        let over = danger(fire: 0, speed: stage.acornSpeed)
-        let step = stage.gap + (over.end - over.start) + 0.1
         let all = Array(lanes.indices)
+        let others = all.filter { $0 != benny }
+        let over = danger(fire: 0, speed: speed)
+        let step = stage.gap + (over.end - over.start) + 0.1
 
+        func single(_ lane: Int) -> Option {
+            Option(name: "single, \(lane)", shots: [Shot(lane: lane, squirrel: squirrelFor[lane], speed: speed)])
+        }
         func pair(leaving spare: Int) -> Option {
             Option(name: "pair, \(spare) open",
-                   shots: all.filter { $0 != spare }.map { (lane: $0, squirrel: squirrelFor[$0], after: 0.0) })
+                   shots: all.filter { $0 != spare }.map { Shot(lane: $0, squirrel: squirrelFor[$0], speed: speed) })
+        }
+        func stairs() -> Option {
+            let order: [Int] = Bool.random() ? all : Array(all.reversed())
+            let shots = order.enumerated().map { (offset, lane) in
+                Shot(lane: lane, squirrel: squirrelFor[lane], after: Double(offset) * step, speed: speed)
+            }
+            return Option(name: "stairs \(order.map { String($0) }.joined())", shots: shots)
+        }
+        func switchback() -> Option {
+            let low = all[0], high = all[all.count - 1]
+            let (a, b) = Bool.random() ? (low, high) : (high, low)
+            return Option(name: "switchback \(a)\(b)\(a)",
+                          shots: [Shot(lane: a, squirrel: squirrelFor[a], speed: speed),
+                                  Shot(lane: b, squirrel: squirrelFor[b], after: step, speed: speed),
+                                  Shot(lane: a, squirrel: squirrelFor[a], after: 2 * step, speed: speed)])
+        }
+        // All three at once. The fast acorn goes in an outside lane, the one
+        // away from Benny if he is in the other, and the slow one down the
+        // middle: so the way through is the fast one's lane once it has
+        // passed, two lanes over from the far side.
+        func threeAtOnce() -> [Option] {
+            guard all.count == 3 else { return [] }
+            let v = Dials.volleySpeeds(at: points)
+            let middle = 1
+            let outside: [Int]
+            if benny == middle {
+                outside = Bool.random() ? [0, 2] : [2, 0]
+            } else {
+                outside = [2 - benny, benny]
+            }
+            return outside.map { fastLane in
+                let middlingLane = 2 - fastLane
+                return Option(name: "three at once, fast in \(fastLane)",
+                              shots: [Shot(lane: fastLane, squirrel: squirrelFor[fastLane], speed: v.fast, fast: true),
+                                      Shot(lane: middle, squirrel: squirrelFor[middle], speed: v.slow),
+                                      Shot(lane: middlingLane, squirrel: squirrelFor[middlingLane], speed: v.middling)],
+                              pause: Dials.volleyPause)
+            }
         }
 
         var out: [Option] = []
-        let pick = Double.random(in: 0..<1)
-        if pick < 0.3, let spare = others.randomElement() {
-            out.append(pair(leaving: spare))
-        } else if pick < 0.5 {
-            let order: [Int] = Bool.random() ? all : Array(all.reversed())
-            out.append(Option(name: "stairs \(order.map { String($0) }.joined())",
-                              shots: order.enumerated().map { (lane: $0.element, squirrel: squirrelFor[$0.element],
-                                                               after: Double($0.offset) * step) }))
-        } else if pick < 0.7, let low = all.first, let high = all.last {
-            let (a, b) = Bool.random() ? (low, high) : (high, low)
-            out.append(Option(name: "switchback \(a)\(b)\(a)",
-                              shots: [(a, squirrelFor[a], 0), (b, squirrelFor[b], step), (a, squirrelFor[a], 2 * step)]))
-        } else if pick < 0.9 {
-            out.append(Option(name: "single, \(benny)", shots: [(benny, squirrelFor[benny], 0)]))
-        } else if let a = all.dropLast().randomElement() {
+        switch pick(from: stage.mix) {
+        case .volley?:
+            out += threeAtOnce()
+        case .pair?:
+            if let spare = others.randomElement() { out.append(pair(leaving: spare)) }
+        case .stairs?:
+            out.append(stairs())
+        case .switchback?:
+            out.append(switchback())
+        case .single?:
+            out.append(single(benny))
+        case .swap?:
             // Two neighbours swap lanes: no throw, just something to follow.
-            let one = squirrelFor[a], two = squirrelFor[a + 1]
-            if squirrels[one].busyUntil <= now, squirrels[two].busyUntil <= now {
-                out.append(Option(name: "swap \(a) and \(a + 1)", moves: [(one, a + 1), (two, a)],
-                                  pause: Dials.hop + Dials.settle + 0.3))
+            if let a = all.dropLast().randomElement() {
+                let one = squirrelFor[a], two = squirrelFor[a + 1]
+                if squirrels[one].busyUntil <= now, squirrels[two].busyUntil <= now {
+                    out.append(Option(name: "swap \(a) and \(a + 1)", moves: [(one, a + 1), (two, a)],
+                                      pause: Dials.hop + Dials.settle + 0.3))
+                }
             }
+        case nil:
+            break
+        }
+
+        if stage.plan == .takingTurns {
+            // A turn each, Benny's lane likeliest.
+            var pool = [benny, benny] + others
+            pool.shuffle()
+            var seen = Set<Int>()
+            for lane in pool where seen.insert(lane).inserted {
+                out.append(Option(name: "turn, \(lane)", shots: [Shot(lane: lane, squirrel: squirrelFor[lane], speed: speed)]))
+            }
+            return out
         }
         for spare in others {
             out.append(pair(leaving: spare))
         }
-        out.append(Option(name: "single, \(benny)", shots: [(benny, squirrelFor[benny], 0)]))
+        out.append(single(benny))
         for lane in others {
-            out.append(Option(name: "single, \(lane)", shots: [(lane, squirrelFor[lane], 0)]))
+            out.append(single(lane))
         }
         return out
+    }
+
+    /// A pattern by the stage's odds, or none, which leaves the fallbacks.
+    private func pick(from mix: [(Dials.Pattern, Double)]) -> Dials.Pattern? {
+        var roll = Double.random(in: 0..<1)
+        for (pattern, odds) in mix {
+            if roll < odds { return pattern }
+            roll -= odds
+        }
+        return nil
     }
 
     private func squirrelIndex(in lane: Int) -> Int? {
@@ -444,7 +539,7 @@ final class SquirrelSquadron: SKNode {
         note?("throw \(thrown), lane \(t.lane)")
         squirrels[t.squirrel].kick()
 
-        let acorn = Self.makeAcorn()
+        let acorn = Self.makeAcorn(fast: t.fast)
         acorn.position = CGPoint(x: Self.muzzleX, y: lanes[t.lane])
         acorn.zPosition = 2
         addChild(acorn)
@@ -463,29 +558,44 @@ final class SquirrelSquadron: SKNode {
         ]))
     }
 
-    /// An acorn: a nut, a cap and a stem, turning over as it flies.
-    private static func makeAcorn() -> SKNode {
+    /// An acorn: a nut, a cap and a stem, turning over as it flies. The fast
+    /// one of three at once trails a streak, which doesn't turn.
+    private static func makeAcorn(fast: Bool) -> SKNode {
         let acorn = SKNode()
         acorn.name = "acorn"
+        if fast {
+            let layers: [(length: CGFloat, alpha: CGFloat)] = [(48, 0.22), (34, 0.36), (22, 0.55)]
+            for layer in layers {
+                let streak = SKShapeNode(rectOf: CGSize(width: layer.length, height: 8), cornerRadius: 4)
+                streak.fillColor = .white
+                streak.strokeColor = .clear
+                streak.alpha = layer.alpha
+                streak.position = CGPoint(x: layer.length / 2 + 2, y: 0)
+                streak.zPosition = -1
+                acorn.addChild(streak)
+            }
+        }
+        let nutAndCap = SKNode()
         let outline = SKColor(red: 0.33, green: 0.19, blue: 0.08, alpha: 1)
         let nut = SKShapeNode(ellipseOf: CGSize(width: 14, height: 15))
         nut.fillColor = SKColor(red: 0.66, green: 0.42, blue: 0.20, alpha: 1)
         nut.strokeColor = outline
         nut.lineWidth = 1.5
         nut.position = CGPoint(x: 0, y: -2.5)
-        acorn.addChild(nut)
+        nutAndCap.addChild(nut)
         let cap = SKShapeNode(ellipseOf: CGSize(width: 17, height: 9))
         cap.fillColor = SKColor(red: 0.43, green: 0.28, blue: 0.13, alpha: 1)
         cap.strokeColor = outline
         cap.lineWidth = 1.5
         cap.position = CGPoint(x: 0, y: 4)
-        acorn.addChild(cap)
+        nutAndCap.addChild(cap)
         let stem = SKShapeNode(rectOf: CGSize(width: 3, height: 4), cornerRadius: 1)
         stem.fillColor = outline
         stem.strokeColor = .clear
         stem.position = CGPoint(x: 0, y: 10)
-        acorn.addChild(stem)
-        acorn.run(.repeatForever(.rotate(byAngle: 2 * .pi, duration: 1 / Double(Dials.acornSpin))))
+        nutAndCap.addChild(stem)
+        nutAndCap.run(.repeatForever(.rotate(byAngle: 2 * .pi, duration: 1 / Double(Dials.acornSpin))))
+        acorn.addChild(nutAndCap)
         return acorn
     }
 }
@@ -598,9 +708,14 @@ private final class Squirrel {
 
     // MARK: Throwing
 
+    /// The hull's edge, lit for the tell: orange, and white-hot for the fast
+    /// one of three at once, so it can be picked out before it fires.
+    private static let rimColour = SKColor(red: 1, green: 0.55, blue: 0.1, alpha: 1)
+    private static let fastRimColour = SKColor(red: 1, green: 0.97, blue: 0.78, alpha: 1)
+
     /// The tell. The cannon draws back, the saucer tips up to aim with its rim
     /// lit, and it shivers just before it fires.
-    func windUp(over duration: TimeInterval) {
+    func windUp(over duration: TimeInterval, fast: Bool = false) {
         let draw = SKAction.moveTo(x: Self.cannonRest.x + 6, duration: duration * 0.8)
         draw.timingMode = .easeIn
         cannon.run(draw, withKey: "aim")
@@ -619,6 +734,7 @@ private final class Squirrel {
         ]), withKey: "aim")
 
         rim.removeAllActions()
+        rim.strokeColor = fast ? Self.fastRimColour : Self.rimColour
         rim.run(.sequence([
             .fadeAlpha(to: 1, duration: duration * 0.3),
             .repeatForever(.sequence([
@@ -745,7 +861,7 @@ private final class Squirrel {
     private static func makeRim() -> SKShapeNode {
         let rim = SKShapeNode(ellipseOf: hullSize)
         rim.fillColor = .clear
-        rim.strokeColor = SKColor(red: 1, green: 0.55, blue: 0.1, alpha: 1)
+        rim.strokeColor = rimColour
         rim.lineWidth = 4
         rim.glowWidth = 3
         rim.alpha = 0
@@ -766,8 +882,9 @@ private final class Squirrel {
 /// the same reason. He can't start moving for anything new until a reaction
 /// after its tell, unless something already coming makes him. And a two-lane
 /// escape gets the board's second of warning. If none of the lanes he could be
-/// in survives, the plan is unfair; the "never all three lanes at once" rule
-/// is the simplest way that happens.
+/// in survives, the plan is unfair. All three lanes in his way at the same
+/// moment is the simplest way that happens; three at once at three speeds
+/// passes only when the speeds leave him a way through.
 ///
 /// Mirrors the model it was tuned with, in which a bot with a person's
 /// reaction time got through every stage of the run.
@@ -870,3 +987,77 @@ enum SquadronFairness {
         return reach[(n - 1)...].contains { $0.contains(true) }
     }
 }
+
+#if DEBUG
+// MARK: - The test bot's planning
+
+/// How the debug build's AutoDodge picks its lane: like a careful player, from
+/// what it has seen. It works out, a sixtieth at a time, which lanes it could
+/// still get through from — moving takes `laneChange`, and he is clear of the
+/// lane he leaves a few frames in, and in reach of the next a few frames
+/// before he gets there, as his eased move has it — and then stays put while
+/// staying is safe a look ahead, or moves to a neighbour it can get through
+/// from, the one whose next acorn is furthest off. Lazy on purpose: the
+/// fairness check plans for a player who stays put until he has seen a throw.
+enum SquadronBot {
+
+    static func nextLane(from here: Int, threats known: [SquirrelSquadron.Threat], now: TimeInterval,
+                         lanes: Int, laneChange: TimeInterval) -> Int? {
+        guard !known.isEmpty, (0..<lanes).contains(here) else { return nil }
+        let step = 1.0 / 60
+        let margin = 0.03
+        let move = max(1, Int((laneChange / step).rounded()))
+        let leave = 3, enter = 2, look = 4
+        let horizon = (known.map(\.end).max() ?? now) + 0.2
+        let n = Int(((horizon - now) / step).rounded(.up)) + move + 2
+
+        var busy = [[Bool]](repeating: [Bool](repeating: false, count: n), count: lanes)
+        for t in known where (0..<lanes).contains(t.lane) {
+            let a = max(0, Int(((t.start - margin - now) / step).rounded(.down)))
+            let b = min(n - 1, Int(((t.end + margin - now) / step).rounded(.up)))
+            if a <= b {
+                for i in a...b { busy[t.lane][i] = true }
+            }
+        }
+        func clear(_ lane: Int, _ a: Int, _ b: Int) -> Bool {
+            let lo = max(0, a), hi = min(n - 1, b)
+            guard lo <= hi else { return true }
+            for i in lo...hi where busy[lane][i] { return false }
+            return true
+        }
+
+        // safe[i][lane]: in this lane at this step, he can still get through.
+        var safe = [[Bool]](repeating: [Bool](repeating: false, count: lanes), count: n)
+        for lane in 0..<lanes {
+            safe[n - 1][lane] = !busy[lane][n - 1]
+        }
+        for i in stride(from: n - 2, through: 0, by: -1) {
+            for lane in 0..<lanes where !busy[lane][i] {
+                if safe[i + 1][lane] {
+                    safe[i][lane] = true
+                    continue
+                }
+                for to in [lane - 1, lane + 1] where (0..<lanes).contains(to) && i + move < n {
+                    if clear(lane, i, i + leave), clear(to, i + enter, i + move), safe[i + move][to] {
+                        safe[i][lane] = true
+                        break
+                    }
+                }
+            }
+        }
+
+        if look < n, clear(here, 0, look), safe[look][here] { return nil }
+        var best: Int?
+        var bestNext = -1
+        for to in [here - 1, here + 1] where (0..<lanes).contains(to) && move < n {
+            guard clear(here, 0, leave), clear(to, enter, move), safe[move][to] else { continue }
+            let next = (0..<n).first { busy[to][$0] } ?? n
+            if next > bestNext {
+                best = to
+                bestNext = next
+            }
+        }
+        return best
+    }
+}
+#endif
