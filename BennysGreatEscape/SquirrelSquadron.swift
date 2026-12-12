@@ -708,10 +708,12 @@ private final class Squirrel {
 
     // MARK: Throwing
 
-    /// The hull's edge, lit for the tell: orange, and white-hot for the fast
-    /// one of three at once, so it can be picked out before it fires.
+    /// The hull's edge, lit for the tell: orange, and for the fast one of
+    /// three at once a thicker, brighter yellow with more glow, so it can be
+    /// picked out before it fires. A paler white-hot was too close to the sky
+    /// to read at a glance (simulator, Dec 2026).
     private static let rimColour = SKColor(red: 1, green: 0.55, blue: 0.1, alpha: 1)
-    private static let fastRimColour = SKColor(red: 1, green: 0.97, blue: 0.78, alpha: 1)
+    private static let fastRimColour = SKColor(red: 1, green: 0.93, blue: 0.3, alpha: 1)
 
     /// The tell. The cannon draws back, the saucer tips up to aim with its rim
     /// lit, and it shivers just before it fires.
@@ -735,6 +737,8 @@ private final class Squirrel {
 
         rim.removeAllActions()
         rim.strokeColor = fast ? Self.fastRimColour : Self.rimColour
+        rim.lineWidth = fast ? 6 : 4
+        rim.glowWidth = fast ? 7 : 3
         rim.run(.sequence([
             .fadeAlpha(to: 1, duration: duration * 0.3),
             .repeatForever(.sequence([
