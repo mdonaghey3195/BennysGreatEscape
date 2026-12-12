@@ -273,6 +273,72 @@ enum LabShape {
     }
 }
 
+// MARK: - Launch memory
+
+/// Keeps a phone set up for testing after it's closed. Only Xcode (or
+/// `simctl`) passes launch arguments: opened from the home screen, the same
+/// Debug build starts with none, so the scheme's `-PhaseTwo -LaunchAt 5
+/// -SquadronFrom 75` lasted only until the app was closed (Dec 2026). So a
+/// launch that's given arguments, or runs under the debugger, leaves its play
+/// flags here, and a launch with neither, which is one from the home screen,
+/// picks them up again.
+///
+/// A Run from Xcode always replaces them, even with nothing ticked: that's how
+/// to put the phone back to the ordinary game. Only the flags below are kept.
+/// The lab's own and `-AutoPlay` never are, so a lab run can't come back by
+/// itself, and a scripted launch, which always has arguments, picks up none.
+enum LaunchMemory {
+    private static let flags: Set<String> = ["-PhaseTwo", "-ShowStats"]
+    private static let flagsWithValue: Set<String> = ["-LaunchAt", "-SquadronFrom"]
+    private static let key = "LaunchMemory.flags"
+
+    /// The flags this launch picked up from the last one, for the notes. Empty
+    /// when it was given its own.
+    static var recalled: [String] {
+        _ = HitboxLab.arguments  // decided the first time they're read
+        return pickedUp
+    }
+    private static var pickedUp: [String] = []
+
+    static func arguments(given launched: [String]) -> [String] {
+        let given = Array(launched.dropFirst())  // the first is the app's own path
+        guard given.isEmpty, !runsUnderDebugger else {
+            UserDefaults.standard.set(playFlags(in: given), forKey: key)
+            return launched
+        }
+        pickedUp = UserDefaults.standard.stringArray(forKey: key) ?? []
+        return launched + pickedUp
+    }
+
+    /// The flags worth keeping among `args`, each with its value where it
+    /// takes one.
+    private static func playFlags(in args: [String]) -> [String] {
+        var kept: [String] = []
+        var i = 0
+        while i < args.count {
+            if flags.contains(args[i]) {
+                kept.append(args[i])
+            } else if flagsWithValue.contains(args[i]), i + 1 < args.count,
+                      !args[i + 1].hasPrefix("-") {
+                kept += [args[i], args[i + 1]]
+                i += 1
+            }
+            i += 1
+        }
+        return kept
+    }
+
+    /// True for a Run from Xcode, which starts the app under its debugger: the
+    /// kernel's traced flag, as in Apple's Technical Q&A QA1361.
+    private static var runsUnderDebugger: Bool {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        guard sysctl(&mib, u_int(mib.count), &info, &size, nil, 0) == 0 else { return false }
+        return info.kp_proc.p_flag & P_TRACED != 0
+    }
+}
+
 // MARK: - The lab
 
 final class HitboxLab {
@@ -282,8 +348,12 @@ final class HitboxLab {
     /// Launch arguments, plus any in `lab.args` in the host's results folder —
     /// so the lab can be driven without editing the scheme. Delete that file
     /// and an ordinary Run is an ordinary game again.
+    ///
+    /// Opened from the home screen, the app is given no arguments at all, so
+    /// that launch takes the play flags of the last one that had any: see
+    /// `LaunchMemory`.
     static let arguments: [String] = {
-        var args = ProcessInfo.processInfo.arguments
+        var args = LaunchMemory.arguments(given: ProcessInfo.processInfo.arguments)
         if let host = ProcessInfo.processInfo.environment["SIMULATOR_HOST_HOME"] {
             let file = URL(fileURLWithPath: host).appendingPathComponent("Development/BGE-lab-results/lab.args")
             if let text = try? String(contentsOf: file, encoding: .utf8) {

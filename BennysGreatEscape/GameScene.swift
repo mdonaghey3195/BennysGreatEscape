@@ -4176,6 +4176,8 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
 /// behaves the same on every branch.
 extension GameScene {
     func labWillBuild(in view: SKView) {
+        let recalled = LaunchMemory.recalled
+        if !recalled.isEmpty { note("flags from the last launch: \(recalled.joined(separator: " "))") }
         if HitboxLab.showPhysics { view.showsPhysics = true }
         if HitboxLab.showStats {
             view.showsFPS = true
