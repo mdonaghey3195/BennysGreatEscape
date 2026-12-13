@@ -8,14 +8,20 @@
 //  from 75 all three, at three speeds. The planning board's run, stage by
 //  stage (`GameScene.Squadron.stages`). At the hundredth point they fly off.
 //
+//  A point is an attack he gets through, whether one acorn, a pair, a
+//  staircase or all three at once. Scored by the acorn, the later stages,
+//  where they come two and three at a time, went by so fast that the whole
+//  run took 1:40 (Dec 2026); by the attack it takes about 2:30, nearly all
+//  of the difference in the three-squirrel stages.
+//
 //  It is a conductor as much as a squadron. A beat at a time it decides who
 //  throws where, and it checks every plan is one a person could get through
 //  before it commits to it (`SquadronFairness`). The squirrels are drawn with
 //  plain shapes until their art arrives.
 //
 //  The scene steps it each frame (`step`), asks whether an acorn is touching
-//  Benny (`acorn(touching:)`), and hears from it when one has got past him
-//  (`onDodged`) and when the run is over (`onFinished`).
+//  Benny (`acorn(touching:)`), and hears from it when an attack has got past
+//  him (`onDodged`) and when the run is over (`onFinished`).
 //
 
 import SpriteKit
@@ -49,7 +55,8 @@ final class SquirrelSquadron: SKNode {
     /// The lane Benny is in, or on his way to.
     private let bennyLane: () -> Int?
 
-    /// Once for each acorn that gets all the way past Benny.
+    /// Once for each attack that gets all the way past Benny: when the last
+    /// of its acorns does.
     var onDodged: (() -> Void)?
 
     /// Once, when the last point is in and the squirrels have flown off.
@@ -69,9 +76,15 @@ final class SquirrelSquadron: SKNode {
     private var pending: [Throw] = []
     private var acorns: [Acorn] = []
 
-    /// Points into phase two: an acorn past Benny is one, counted from 0, or
-    /// from a debug start (`-SquadronFrom`). The stages go by it.
+    /// Points into phase two: an attack Benny has got all the way through is
+    /// one, counted from 0, or from a debug start (`-SquadronFrom`). The
+    /// stages go by it.
     private var points: Int
+    /// Each attack thrown and not yet all past Benny, by its number, with how
+    /// many of its acorns are still to get past him. It holds a point each.
+    private var attacksLeft: [Int: Int] = [:]
+    /// The number the next attack committed to will have.
+    private var nextAttack = 0
     /// Acorns thrown, for the notes.
     private var thrown = 0
     private var stage: Dials.Stage
@@ -94,6 +107,8 @@ final class SquirrelSquadron: SKNode {
         let speed: CGFloat
         /// The fast one of three at once, which looks it.
         let fast: Bool
+        /// Which attack it is part of: its point comes with the last of them.
+        let attack: Int
         var told = false
     }
 
@@ -103,6 +118,7 @@ final class SquirrelSquadron: SKNode {
         let speed: CGFloat
         let tell: TimeInterval
         let fire: TimeInterval
+        let attack: Int
         var passed = false
     }
 
@@ -173,8 +189,14 @@ final class SquirrelSquadron: SKNode {
             acorn.node.position.x = Self.muzzleX - acorn.speed * CGFloat(now - acorn.fire)
             if !acorn.passed, acorn.node.position.x + Dials.acornRadius < bennyBack {
                 acorn.passed = true
-                points += 1
-                onDodged?()
+                let left = (attacksLeft[acorn.attack] ?? 1) - 1
+                if left > 0 {
+                    attacksLeft[acorn.attack] = left
+                } else {
+                    attacksLeft[acorn.attack] = nil
+                    points += 1
+                    onDodged?()
+                }
             }
             if acorn.node.position.x < -2 * Dials.acornRadius {
                 acorn.node.removeFromParent()
@@ -271,12 +293,12 @@ final class SquirrelSquadron: SKNode {
     }
 
     /// The next throw, or a squirrel joining. The stage's plan offers its
-    /// options, likeliest first and gentlest last; the first that fits in the
-    /// points left, that the squirrels are free for and that is fair is the
-    /// one. Nothing is planned past the hundredth point, so the run ends on
-    /// it exactly.
+    /// options, likeliest first and gentlest last; the first that the
+    /// squirrels are free for and that is fair is the one. Each attack is a
+    /// point, so nothing is planned once the attacks in the air make up the
+    /// hundredth, and the run ends on it exactly.
     private func decide() {
-        let remaining = Dials.length - points - pending.count - acorns.filter { !$0.passed }.count
+        let remaining = Dials.length - points - attacksLeft.count
         guard remaining > 0 else {
             nextDecision = .infinity
             return
@@ -304,11 +326,12 @@ final class SquirrelSquadron: SKNode {
 
         let benny = bennyLane() ?? 1
         let lead = Dials.hop + Dials.settle
-        for option in options(benny: benny) where option.shots.count <= remaining {
+        for option in options(benny: benny) {
             let planned = option.shots.map { shot -> Throw in
                 let tell = now + lead + shot.after
                 return Throw(lane: shot.lane, squirrel: shot.squirrel, tell: tell,
-                             fire: tell + stage.windUp, speed: shot.speed, fast: shot.fast)
+                             fire: tell + stage.windUp, speed: shot.speed, fast: shot.fast,
+                             attack: nextAttack)
             }
             guard squirrelsAreFree(for: planned) else { continue }
             if planned.isEmpty {
@@ -342,6 +365,10 @@ final class SquirrelSquadron: SKNode {
     }
 
     private func commit(_ option: Option, _ planned: [Throw]) {
+        if !planned.isEmpty {
+            attacksLeft[nextAttack] = planned.count
+            nextAttack += 1
+        }
         for t in planned {
             let squirrel = squirrels[t.squirrel]
             if squirrel.lane != t.lane {
@@ -543,7 +570,8 @@ final class SquirrelSquadron: SKNode {
         acorn.position = CGPoint(x: Self.muzzleX, y: lanes[t.lane])
         acorn.zPosition = 2
         addChild(acorn)
-        acorns.append(Acorn(node: acorn, lane: t.lane, speed: t.speed, tell: t.tell, fire: t.fire))
+        acorns.append(Acorn(node: acorn, lane: t.lane, speed: t.speed, tell: t.tell, fire: t.fire,
+                            attack: t.attack))
 
         let puff = SKShapeNode(circleOfRadius: 7)
         puff.fillColor = .white

@@ -3423,9 +3423,10 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     }
 
     /// The squirrels, a moment after the lanes go live, and from then on they
-    /// are the run: every acorn that gets past Benny is a point on top of the
-    /// hundred, the first that hits him ends it (`didSimulatePhysics`), and a
-    /// hundred of them end it the other way, on the "To be continued…" card.
+    /// are the run: every attack that gets all the way past Benny is a point
+    /// on top of the hundred, whether it was one acorn or three, the first
+    /// acorn that hits him ends it (`didSimulatePhysics`), and a hundred
+    /// attacks end it the other way, on the "To be continued…" card.
     /// `-SquadronFrom 50` in a Debug build starts it fifty points in, with
     /// that stage's squirrels, for trying the later stages.
     ///
