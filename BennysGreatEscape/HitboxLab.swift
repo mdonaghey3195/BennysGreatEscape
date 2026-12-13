@@ -362,8 +362,12 @@ final class HitboxLab {
         }
         return args
     }()
+    /// The value given after `name`. Where it's given twice, the later one
+    /// wins, so a value in `lab.args`, which comes after the scheme's, can
+    /// override it for a run: `-SquadronFrom 0` there against the scheme's
+    /// `-SquadronFrom 75`.
     static func argument(_ name: String) -> String? {
-        guard let i = arguments.firstIndex(of: name), i + 1 < arguments.count else { return nil }
+        guard let i = arguments.lastIndex(of: name), i + 1 < arguments.count else { return nil }
         let value = arguments[i + 1]
         return value.hasPrefix("-") ? nil : value
     }

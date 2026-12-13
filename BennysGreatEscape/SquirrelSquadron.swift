@@ -1038,7 +1038,12 @@ enum SquadronBot {
         guard !known.isEmpty, (0..<lanes).contains(here) else { return nil }
         let step = 1.0 / 60
         let margin = 0.03
-        let move = max(1, Int((laneChange / step).rounded()))
+        // A move, plus the frame or two before the next one can start: the
+        // bot only acts once the last move has finished, and two moves chained
+        // at the last possible moment got caught that way (Dec 2026). Still
+        // quicker than the fairness check's person (`Squadron.laneMove`), so
+        // whatever it lets through can still be dodged.
+        let move = Int((laneChange / step).rounded(.up)) + 2
         let leave = 3, enter = 2, look = 4
         let horizon = (known.map(\.end).max() ?? now) + 0.2
         let n = Int(((horizon - now) / step).rounded(.up)) + move + 2
