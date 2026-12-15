@@ -4,9 +4,10 @@
 //
 //  Phase two's attackers: squirrels in cannon saucers, firing acorns along the
 //  lanes at Benny for a hundred points. One squirrel chases him to start, a
-//  second joins at 10 points and a third at 25; from 50 two fire at once, and
-//  from 75 all three, at three speeds. The planning board's run, stage by
-//  stage (`GameScene.Squadron.stages`). At the hundredth point they fly off.
+//  second joins at 5 points and a third at 20; from 35 two fire at once, from
+//  60 all three, at three speeds, and from 80 two slow and one medium too,
+//  sometimes twice in a row. The planning board's run, stage by stage
+//  (`GameScene.Squadron.stages`). At the hundredth point they fly off.
 //
 //  A point is an attack he gets through, whether one acorn, a pair, a
 //  staircase or all three at once. Scored by the acorn, the later stages,
@@ -105,8 +106,9 @@ final class SquirrelSquadron: SKNode {
         let tell: TimeInterval
         let fire: TimeInterval
         let speed: CGFloat
-        /// The fast one of three at once, which looks it.
-        let fast: Bool
+        /// The one of three at once whose lane opens first, the way through:
+        /// its squirrel's rim glows yellow and the acorn trails a streak.
+        let marked: Bool
         /// Which attack it is part of: its point comes with the last of them.
         let attack: Int
         var told = false
@@ -172,8 +174,8 @@ final class SquirrelSquadron: SKNode {
         for i in pending.indices where !pending[i].told && now >= pending[i].tell {
             pending[i].told = true
             let t = pending[i]
-            squirrels[t.squirrel].windUp(over: t.fire - t.tell, fast: t.fast)
-            note?("wind-up, lane \(t.lane)\(t.fast ? ", fast" : "")")
+            squirrels[t.squirrel].windUp(over: t.fire - t.tell, marked: t.marked)
+            note?("wind-up, lane \(t.lane)\(t.marked ? ", marked" : "")")
         }
         let due = pending.filter { now >= $0.fire }
         if !due.isEmpty {
@@ -273,13 +275,15 @@ final class SquirrelSquadron: SKNode {
     // MARK: - Deciding
 
     /// One acorn of a plan: who throws it along which lane, how long after
-    /// the plan's first wind-up, and how fast.
+    /// the plan's first wind-up, and how fast. `group` is which attack of
+    /// the plan it belongs to, for the points: only two in a row has two.
     private struct Shot {
         let lane: Int
         let squirrel: Int
         var after: TimeInterval = 0
         let speed: CGFloat
-        var fast = false
+        var marked = false
+        var group = 0
     }
 
     /// What a decision can come to: shots; squirrels sent to other lanes
@@ -290,6 +294,9 @@ final class SquirrelSquadron: SKNode {
         var shots: [Shot] = []
         var moves: [(squirrel: Int, lane: Int)] = []
         var pause: TimeInterval?
+
+        /// The points it is worth: one for each attack in it.
+        var attacks: Int { Set(shots.map(\.group)).count }
     }
 
     /// The next throw, or a squirrel joining. The stage's plan offers its
@@ -326,12 +333,12 @@ final class SquirrelSquadron: SKNode {
 
         let benny = bennyLane() ?? 1
         let lead = Dials.hop + Dials.settle
-        for option in options(benny: benny) {
+        for option in options(benny: benny) where option.attacks <= remaining {
             let planned = option.shots.map { shot -> Throw in
                 let tell = now + lead + shot.after
                 return Throw(lane: shot.lane, squirrel: shot.squirrel, tell: tell,
-                             fire: tell + stage.windUp, speed: shot.speed, fast: shot.fast,
-                             attack: nextAttack)
+                             fire: tell + stage.windUp, speed: shot.speed, marked: shot.marked,
+                             attack: nextAttack + shot.group)
             }
             guard squirrelsAreFree(for: planned) else { continue }
             if planned.isEmpty {
@@ -365,10 +372,10 @@ final class SquirrelSquadron: SKNode {
     }
 
     private func commit(_ option: Option, _ planned: [Throw]) {
-        if !planned.isEmpty {
-            attacksLeft[nextAttack] = planned.count
-            nextAttack += 1
+        for attack in Set(planned.map(\.attack)) {
+            attacksLeft[attack] = planned.filter { $0.attack == attack }.count
         }
+        nextAttack += option.attacks
         for t in planned {
             let squirrel = squirrels[t.squirrel]
             if squirrel.lane != t.lane {
@@ -396,7 +403,7 @@ final class SquirrelSquadron: SKNode {
         switch stage.plan {
         case .chasing:
             return chasing(benny: benny, speed: speed)
-        case .takingTurns, .twoAtOnce, .threeAtOnce:
+        case .takingTurns, .twoAtOnce, .threeAtOnce, .tightFinish:
             return patterns(benny: benny, speed: speed)
         }
     }
@@ -464,17 +471,49 @@ final class SquirrelSquadron: SKNode {
             return outside.map { fastLane in
                 let middlingLane = 2 - fastLane
                 return Option(name: "three at once, fast in \(fastLane)",
-                              shots: [Shot(lane: fastLane, squirrel: squirrelFor[fastLane], speed: v.fast, fast: true),
+                              shots: [Shot(lane: fastLane, squirrel: squirrelFor[fastLane], speed: v.fast, marked: true),
                                       Shot(lane: middle, squirrel: squirrelFor[middle], speed: v.slow),
                                       Shot(lane: middlingLane, squirrel: squirrelFor[middlingLane], speed: v.middling)],
                               pause: Dials.volleyPause)
             }
+        }
+        // Two slow and one medium, the medium one in a lane next to `lane`:
+        // the way through is into its lane after it has passed, before the
+        // slow one in his own gets to him. A gap that tight leaves no time to
+        // cross two lanes, so from an edge the medium one goes in the middle.
+        func tight(from lane: Int, after: TimeInterval = 0, group: Int = 0) -> (medium: Int, shots: [Shot]) {
+            let v = Dials.tightSpeeds(at: points)
+            let medium = lane == 1 ? (Bool.random() ? 0 : 2) : 1
+            let shots = all.map { l in
+                Shot(lane: l, squirrel: squirrelFor[l], after: after,
+                     speed: l == medium ? v.medium : v.slow, marked: l == medium, group: group)
+            }
+            return (medium, shots)
+        }
+        func tightOnce() -> Option {
+            let first = tight(from: benny)
+            return Option(name: "two slow, one medium in \(first.medium)", shots: first.shots,
+                          pause: Dials.volleyPause)
+        }
+        // Twice in a row: the second's medium one next to the lane the first
+        // leaves him in, thrown as soon as the squirrels can wind up again.
+        // The fairness check takes both together, before either is thrown.
+        func tightTwice() -> Option {
+            let first = tight(from: benny)
+            let second = tight(from: first.medium,
+                               after: stage.windUp + Dials.recover + Dials.doubleTightExtra, group: 1)
+            return Option(name: "two slow, one medium, twice: \(first.medium) then \(second.medium)",
+                          shots: first.shots + second.shots, pause: Dials.volleyPause)
         }
 
         var out: [Option] = []
         switch pick(from: stage.mix) {
         case .volley?:
             out += threeAtOnce()
+        case .tightVolley?:
+            out.append(tightOnce())
+        case .doubleTight?:
+            out.append(tightTwice())
         case .pair?:
             if let spare = others.randomElement() { out.append(pair(leaving: spare)) }
         case .stairs?:
@@ -566,7 +605,7 @@ final class SquirrelSquadron: SKNode {
         note?("throw \(thrown), lane \(t.lane)")
         squirrels[t.squirrel].kick()
 
-        let acorn = Self.makeAcorn(fast: t.fast)
+        let acorn = Self.makeAcorn(marked: t.marked)
         acorn.position = CGPoint(x: Self.muzzleX, y: lanes[t.lane])
         acorn.zPosition = 2
         addChild(acorn)
@@ -586,12 +625,13 @@ final class SquirrelSquadron: SKNode {
         ]))
     }
 
-    /// An acorn: a nut, a cap and a stem, turning over as it flies. The fast
-    /// one of three at once trails a streak, which doesn't turn.
-    private static func makeAcorn(fast: Bool) -> SKNode {
+    /// An acorn: a nut, a cap and a stem, turning over as it flies. The
+    /// marked one of three at once, whose lane opens first, trails a streak,
+    /// which doesn't turn.
+    private static func makeAcorn(marked: Bool) -> SKNode {
         let acorn = SKNode()
         acorn.name = "acorn"
-        if fast {
+        if marked {
             let layers: [(length: CGFloat, alpha: CGFloat)] = [(48, 0.22), (34, 0.36), (22, 0.55)]
             for layer in layers {
                 let streak = SKShapeNode(rectOf: CGSize(width: layer.length, height: 8), cornerRadius: 4)
@@ -736,16 +776,16 @@ private final class Squirrel {
 
     // MARK: Throwing
 
-    /// The hull's edge, lit for the tell: orange, and for the fast one of
-    /// three at once a thicker, brighter yellow with more glow, so it can be
-    /// picked out before it fires. A paler white-hot was too close to the sky
-    /// to read at a glance (simulator, Dec 2026).
+    /// The hull's edge, lit for the tell: orange, and for the marked one of
+    /// three at once, whose lane opens first, a thicker, brighter yellow with
+    /// more glow, so it can be picked out before it fires. A paler white-hot
+    /// was too close to the sky to read at a glance (simulator, Dec 2026).
     private static let rimColour = SKColor(red: 1, green: 0.55, blue: 0.1, alpha: 1)
-    private static let fastRimColour = SKColor(red: 1, green: 0.93, blue: 0.3, alpha: 1)
+    private static let markedRimColour = SKColor(red: 1, green: 0.93, blue: 0.3, alpha: 1)
 
     /// The tell. The cannon draws back, the saucer tips up to aim with its rim
     /// lit, and it shivers just before it fires.
-    func windUp(over duration: TimeInterval, fast: Bool = false) {
+    func windUp(over duration: TimeInterval, marked: Bool = false) {
         let draw = SKAction.moveTo(x: Self.cannonRest.x + 6, duration: duration * 0.8)
         draw.timingMode = .easeIn
         cannon.run(draw, withKey: "aim")
@@ -764,9 +804,9 @@ private final class Squirrel {
         ]), withKey: "aim")
 
         rim.removeAllActions()
-        rim.strokeColor = fast ? Self.fastRimColour : Self.rimColour
-        rim.lineWidth = fast ? 6 : 4
-        rim.glowWidth = fast ? 7 : 3
+        rim.strokeColor = marked ? Self.markedRimColour : Self.rimColour
+        rim.lineWidth = marked ? 6 : 4
+        rim.glowWidth = marked ? 7 : 3
         rim.run(.sequence([
             .fadeAlpha(to: 1, duration: duration * 0.3),
             .repeatForever(.sequence([

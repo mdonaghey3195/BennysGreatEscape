@@ -575,9 +575,9 @@ extension GameScene {
     /// so `master` can ship at any point while this is half done. On, Benny takes
     /// the lanes once the standoff is over and the squirrels come after him for
     /// a hundred points — one, then two, then three, then two and three firing
-    /// at once (see `SquirrelSquadron`). Every acorn that gets past him scores,
-    /// the first one that hits him ends the run, and at the hundredth the
-    /// squirrels fly off and the card comes up.
+    /// at once (see `SquirrelSquadron`). Every attack that gets past him
+    /// scores, the first acorn that hits him ends the run, and at the
+    /// hundredth the squirrels fly off and the card comes up.
     ///
     /// Off unless asked for. `-PhaseTwo` in the scheme's arguments, or in
     /// `lab.args` (see `HitboxLab.arguments`), turns it on in a Debug build, and a
@@ -650,12 +650,16 @@ extension GameScene {
             /// Three: all three at once at three speeds, with pairs and the
             /// rest between.
             case threeAtOnce = "three at once"
+            /// Three, at the very end: three at once as before, and two slow
+            /// and one medium, which leaves a tighter gap to slip into the
+            /// medium one's lane, sometimes twice in a row.
+            case tightFinish = "three at once, tight ones too"
         }
 
         /// What a pattern-picking stage can throw, with how often it is
         /// picked; whatever is left over is the gentlest options only.
         enum Pattern {
-            case pair, stairs, switchback, single, swap, volley
+            case pair, stairs, switchback, single, swap, volley, tightVolley, doubleTight
         }
 
         /// The board's run, stage by stage, by points into phase two.
@@ -666,7 +670,7 @@ extension GameScene {
         /// about 1.0 s at the end, as the board has it. The acorns speed up
         /// through a stage from `acornSpeed` to `acornSpeedTo`. `gap` is the
         /// shortest window he is ever asked to slip through between two
-        /// acorns: the board's "gap window", 600 ms down to 250 ms.
+        /// acorns: the board's "gap window", 600 ms down to 200 ms.
         struct Stage {
             let from: Int
             let squirrels: Int
@@ -678,19 +682,27 @@ extension GameScene {
             let plan: Plan
             let mix: [(Pattern, Double)]
         }
+        ///
+        /// Matt's points (Dec 2026): the opening was too slow, so one squirrel
+        /// lasts 5 points and three at once 40, from 60, the last 20 of them
+        /// with the tight ones and a 200 ms gap.
         static let stages: [Stage] = [
             Stage(from: 0, squirrels: 1, beat: 1.5, windUp: 0.6, acornSpeed: 500, acornSpeedTo: 500,
                   gap: 0.6, plan: .chasing, mix: []),
-            Stage(from: 10, squirrels: 2, beat: 1.3, windUp: 0.55, acornSpeed: 560, acornSpeedTo: 560,
+            Stage(from: 5, squirrels: 2, beat: 1.3, windUp: 0.55, acornSpeed: 560, acornSpeedTo: 560,
                   gap: 0.5, plan: .chasing, mix: []),
-            Stage(from: 25, squirrels: 3, beat: 1.1, windUp: 0.5, acornSpeed: 620, acornSpeedTo: 620,
+            Stage(from: 20, squirrels: 3, beat: 1.1, windUp: 0.5, acornSpeed: 620, acornSpeedTo: 620,
                   gap: 0.45, plan: .takingTurns, mix: [(.stairs, 0.25)]),
-            Stage(from: 50, squirrels: 3, beat: 1.0, windUp: 0.45, acornSpeed: 680, acornSpeedTo: 760,
+            Stage(from: 35, squirrels: 3, beat: 1.0, windUp: 0.45, acornSpeed: 680, acornSpeedTo: 760,
                   gap: 0.4, plan: .twoAtOnce,
                   mix: [(.pair, 0.45), (.stairs, 0.15), (.switchback, 0.15), (.single, 0.15), (.swap, 0.1)]),
-            Stage(from: 75, squirrels: 3, beat: 0.95, windUp: 0.45, acornSpeed: 760, acornSpeedTo: 820,
+            Stage(from: 60, squirrels: 3, beat: 0.95, windUp: 0.45, acornSpeed: 760, acornSpeedTo: 790,
                   gap: 0.25, plan: .threeAtOnce,
                   mix: [(.volley, 0.4), (.pair, 0.3), (.stairs, 0.1), (.switchback, 0.1), (.single, 0.1)]),
+            Stage(from: 80, squirrels: 3, beat: 0.95, windUp: 0.45, acornSpeed: 790, acornSpeedTo: 820,
+                  gap: 0.2, plan: .tightFinish,
+                  mix: [(.volley, 0.25), (.tightVolley, 0.25), (.doubleTight, 0.1), (.pair, 0.2),
+                        (.stairs, 0.1), (.switchback, 0.1)]),
         ]
         static func stage(at points: Int) -> Stage {
             stages.last { $0.from <= points } ?? stages[0]
@@ -709,9 +721,10 @@ extension GameScene {
             return current.acornSpeed + (current.acornSpeedTo - current.acornSpeed) * u
         }
 
-        /// Three at once: the fast, middling and slow acorns' speeds at the
-        /// start of the last stage, and at its end. Far apart at first, so
-        /// the fast one is plain to see, closer by the hundredth. The fast one
+        /// Three at once: the fast, middling and slow acorns' speeds at 60,
+        /// where it starts, and at the hundredth, across both its stages. Far
+        /// apart at first, so the fast one is plain to see, closer by the
+        /// hundredth. The fast one
         /// clears its lane first, and the slow one goes down the middle, so
         /// the way through is always the fast one's lane once it has passed,
         /// two lanes over if he is on the far side. With these the gap he has
@@ -724,8 +737,29 @@ extension GameScene {
         /// over Benny for a good second and a half.
         static let volleyPause: TimeInterval = 1.6
 
-        static func volleySpeeds(at points: Int) -> (fast: CGFloat, middling: CGFloat, slow: CGFloat) {
+        /// Two slow and one medium, from 80: the medium one goes in a lane
+        /// next to his, and the way through is into its lane after it has
+        /// passed, before the slow one in his own lane gets to him. The
+        /// medium one speeds up a little from 80 to the hundredth, so the gap
+        /// for that move shrinks from about 300 ms to 265, over the fairness
+        /// check's 240 at the stage's 200 ms gap. Faster slow ones would close
+        /// it, so they stay at the volley's slowest.
+        static let tightMediumFrom: CGFloat = 800
+        static let tightMediumTo: CGFloat = 760
+        static let tightSlow: CGFloat = 440
+
+        static func tightSpeeds(at points: Int) -> (medium: CGFloat, slow: CGFloat) {
             let u = progress(through: stage(at: points), at: points)
+            return (tightMediumFrom + (tightMediumTo - tightMediumFrom) * u, tightSlow)
+        }
+
+        /// The second of two in a row fires this long after its squirrel has
+        /// recovered from the first: the soonest it can wind up again.
+        static let doubleTightExtra: TimeInterval = 0.05
+
+        static func volleySpeeds(at points: Int) -> (fast: CGFloat, middling: CGFloat, slow: CGFloat) {
+            let start = stages.first { $0.plan == .threeAtOnce }?.from ?? 0
+            let u = min(max(CGFloat(points - start) / CGFloat(length - start), 0), 1)
             return (volleyFrom.fast + (volleyTo.fast - volleyFrom.fast) * u,
                     volleyFrom.middling + (volleyTo.middling - volleyFrom.middling) * u,
                     volleyFrom.slow + (volleyTo.slow - volleyFrom.slow) * u)
