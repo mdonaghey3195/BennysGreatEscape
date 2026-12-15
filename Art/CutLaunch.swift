@@ -44,6 +44,21 @@
 //  the same answer. The others are consistent to the pixel and only need
 //  agreeing with each other.
 //
+//  **Two fixes were made to its output by hand (Dec 2026)**, and a rerun undoes
+//  both, so carry them over:
+//
+//  - Frame 6 of the slide is Matt's redraw, `Art/launch_slide_6_redraw.png`, at
+//    the sheet's scale: the sheet's own frame 6 had a paw poking out under the
+//    house's right-hand wall. Halved, and placed so its house lies exactly on
+//    the other frames' (it matches the run-in house to the pixel on the
+//    Benny-free right half, and his tail is where the old frame had it, so
+//    `slideSteps` stands).
+//  - The house in `launch_house_shut` and in slide frame 0 stood 3 output
+//    pixels higher than in the other frames, and frame 4's 2 higher, so it
+//    bobbed as he went in. Those three were moved down to stand on the canvas's
+//    bottom row like the rest and like the roof sheet's. Whatever leaves the
+//    first frame high here wants finding before a rerun is trusted.
+//
 
 import CoreGraphics
 import Foundation

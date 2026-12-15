@@ -3257,7 +3257,7 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         flier.zPosition = 10
         flier.addChild(art)
         let noseX = Layout.dogX + (LaunchArt.flyNose.x - 0.5) * art.size.width
-        let noseY = Layout.sceneSize.height / 2
+        let noseY = Flight.standoffHeight
             + (LaunchArt.flyNose.y - 0.5) * art.size.height
         flier.position = CGPoint(x: -art.size.width, y: noseY)
         addChild(flier)
@@ -3367,10 +3367,14 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         wear(first, on: art)
 
         // Sinks as he winds up, jerks back as the burst goes off — the drift
-        // taken out of the sheet, put back with a shape.
-        let down = SKAction.moveBy(x: 0, y: -Rabbit.recoil, duration: Rabbit.angry * 0.7)
+        // taken out of the sheet, put back with a shape. To and from where he
+        // hangs rather than by, because the bob above was stopped mid-swing:
+        // moved by, he kept wherever it had got to, about 9 units up, and
+        // played the lanes with the drawing that far above the outline he is
+        // hit by.
+        let down = SKAction.moveTo(y: -Rabbit.recoil, duration: Rabbit.angry * 0.7)
         down.timingMode = .easeIn
-        let up = SKAction.moveBy(x: 0, y: Rabbit.recoil, duration: Rabbit.angry * 0.3)
+        let up = SKAction.moveTo(y: 0, duration: Rabbit.angry * 0.3)
         up.timingMode = .easeOut
 
         art.run(.animate(with: AngerArt.frames, timePerFrame: Rabbit.angryFrame))
@@ -3402,17 +3406,13 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     /// he flew in, and the bob, the recoil and every pose since have moved
     /// only the drawing inside it, so the lanes are measured off it rather
     /// than set outright — and the drawing goes on hanging from its nose
-    /// exactly as before. He then drops the little way into the middle lane.
+    /// exactly as before. With the lanes on, that height is the lane he
+    /// starts in, so nothing moves when they go live.
     private func startLanes() {
         guard let flier = childNode(withName: "flier") else { return }
         flightBaseY = flier.position.y
         flightLane = Flight.startLane
         note("lanes live")
-
-        let drop = SKAction.moveTo(y: laneY(Flight.startLane), duration: Flight.intoLanes)
-        drop.timingMode = .easeInEaseOut
-        flier.run(drop, withKey: "lane")
-
         startSquadron()
     }
 

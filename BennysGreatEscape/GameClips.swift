@@ -518,8 +518,8 @@ extension GameScene {
         /// scale as `standoffHeight` — the height the standoff flies him in at.
         ///
         /// 110 apart, which leaves about 30 units of sky between neighbouring
-        /// positions. The set sits 25 under the standoff rather than centred on
-        /// it, because the top of the screen is not all sky: the back button
+        /// positions. The set sits 25 under the middle of the scene rather than
+        /// centred on it, because the top of the screen is not all sky: the back button
         /// comes down to about 392. Checked in the simulator (Dec 2026):
         /// centred on 250 the top lane put his tail under the button, and 15
         /// down left it about 3 units clear, which the bob closes. At 25 down
@@ -530,13 +530,17 @@ extension GameScene {
         static let startLane = 1
         static var lanePitch: CGFloat { laneHeights[1] - laneHeights[0] }
 
-        /// Where the standoff leaves him: the middle of the scene, which is
-        /// what `startFlying` centres his canvas on.
-        static var standoffHeight: CGFloat { Layout.sceneSize.height / 2 }
-
-        /// How long he takes to drop from there into the middle lane when the
-        /// lanes go live. Slow enough to read as settling in, not as a swipe.
-        static let intoLanes: TimeInterval = 0.4
+        /// Where he flies in and the standoff leaves him, which is what
+        /// `startFlying` centres his canvas on: with the lanes to come, the lane
+        /// he starts in, so they go live around him where he already is;
+        /// without them, the middle of the scene.
+        ///
+        /// It was the middle of the scene either way, and he dropped the 25
+        /// units into the middle lane just as the squirrels came for him,
+        /// which looked like a hitch at the worst moment (Matt, Dec 2026).
+        static var standoffHeight: CGFloat {
+            Squadron.enabled ? laneHeights[startLane] : Layout.sceneSize.height / 2
+        }
 
         /// How long one lane takes to cross. Eased out, so the move starts the
         /// moment the swipe resolves and settles into the lane.
@@ -807,9 +811,11 @@ extension GameScene {
         /// comparing drawings is the only honest measure.
         static let widthInFliers: CGFloat = 0.95
 
-        /// How high he hangs, in scene points. Above the middle, where Benny
-        /// arrives, so the rabbit is looking *down* at him.
-        static let height: CGFloat = 300
+        /// How high he hangs, in scene points: 50 above where Benny arrives
+        /// (`Flight.standoffHeight`), so the rabbit is looking *down* at him.
+        /// Tied to it, so the shot keeps its shape when Benny comes in at the
+        /// lane rather than the middle.
+        static var height: CGFloat { Flight.standoffHeight + 50 }
 
         /// In from off the left, and where he stops.
         static let flyIn: TimeInterval = 1.4
