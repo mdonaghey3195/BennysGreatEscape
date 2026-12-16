@@ -3,7 +3,8 @@
 //  Benny's Great Escape
 //
 //  Hosts the SpriteKit scene and the score readout, and holds the title screen
-//  over the top until the player taps to begin.
+//  over the top until the player taps to begin — PLAY for the main game, or a
+//  tile on the Chapters card for one chapter of it (see `Chapters.swift`).
 //
 
 import SpriteKit
@@ -11,6 +12,16 @@ import SwiftUI
 
 struct GameView: View {
     @AppStorage("bestScore") private var bestScore = 0
+
+    /// Each chapter's own best, for the corner of the screen during a chapter
+    /// run — see `shownBest`.
+    @AppStorage(ChapterProgress.chaseBestKey) private var chaseBest = 0
+    @AppStorage(ChapterProgress.skyBestKey) private var skyBest = 0
+
+    /// The chapter being played, or `nil` for the main game. Set when a run
+    /// starts and cleared on the way back to the title; the scene keeps its
+    /// own copy, which is the one that decides how the run goes.
+    @State private var chapter: Chapter?
 
     /// Built once and held. Creating the scene inside `body` — even indirectly,
     /// via a `GeometryReader` — hands `SpriteView` a brand new scene on every
@@ -80,7 +91,7 @@ struct GameView: View {
             // Sits above the scene and takes the first tap itself, so the
             // scene's own touch handling stays purely swipe-and-retry.
             if phase == .title {
-                TitleView(bestScore: bestScore, onStart: start)
+                TitleView(bestScore: bestScore, onStart: { start() }, onStartChapter: { start($0) })
                     .transition(.opacity)
             }
 
@@ -107,6 +118,12 @@ struct GameView: View {
         }
         .statusBarHidden()
         .onAppear {
+            #if DEBUG
+            // `-ResetChapters`: start from a player who has reached nothing,
+            // for trying the locked Chapters card. Not remembered between
+            // launches — see `LaunchMemory` — so it resets once per Run.
+            if HitboxLab.arguments.contains("-ResetChapters") { ChapterProgress.reset() }
+            #endif
             Music.shared.isEnabled = musicOn
             // The same switch. The settings row says "Turn game sounds on or
             // off", and the effects are game sounds.
@@ -127,7 +144,17 @@ struct GameView: View {
             // `Leaderboard.submit` holds that first score until it is signed in.
             scene.onScoreChange = { score = $0 }
             scene.onGameOver = {
-                if Leaderboard.isTestRun {
+                if let chapter = scene.chapter {
+                    // Played from the Chapters card. Never the leaderboard and
+                    // never the title screen's best, whatever the score: only
+                    // the chapter's own best, in its own points.
+                    if ChapterProgress.isTestRun(chapter) {
+                        scene.note("test run: chapter \(chapter.number) at \($0) kept out of its best")
+                    } else {
+                        ChapterProgress.record($0, in: chapter)
+                        scene.note("chapter \(chapter.number) over at \($0), best \(ChapterProgress.best(chapter))")
+                    }
+                } else if Leaderboard.isTestRun {
                     // Played with a debug shortcut on: a score no player could
                     // get, kept off the board and out of the best.
                     scene.note("test run: \($0) kept off the board and the best")
@@ -142,6 +169,10 @@ struct GameView: View {
                 Music.shared.duck()
             }
             scene.onRetry = { Music.shared.unduck() }
+            scene.onChapterReached = { reached in
+                ChapterProgress.reach(reached)
+                scene.note("reached chapter \(reached.number)")
+            }
             scene.onIntroFinished = beginPlaying
             scene.onFirstLowObstacle = {
                 guard !seenSlideHint else { return }
@@ -151,8 +182,13 @@ struct GameView: View {
             Probe.mark("title up")
             #if DEBUG
             // `-AutoPlay`: taps Play two seconds in — see `GameScene.autoplayTick`.
-            if GameScene.autoplays {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { start() }
+            // `-StartChapter 2` taps that chapter's tile instead, with or without
+            // it, and whether or not the chapter is open yet.
+            let startChapter = HitboxLab.argument("-StartChapter")
+                .flatMap { Int($0) }
+                .flatMap(Chapter.init(rawValue:))
+            if GameScene.autoplays || startChapter != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { start(startChapter) }
             }
             #endif
         }
@@ -190,19 +226,38 @@ struct GameView: View {
     /// that the moment the scene is built, and on a phone it is done well
     /// before a finger can reach the button; the hold is for the tap that
     /// isn't, so that a run never opens on a frame that is still loading.
-    private func start() {
-        guard GameScene.ArtWarmer.isReady(.run) else {
+    ///
+    /// `chapter` is a tile on the Chapters card, or `nil` for PLAY. Chapter 1
+    /// starts the way PLAY does, clip and all. Chapter 2 has no clip in front
+    /// of it — it opens in the sky, on the rabbit — so it goes straight to
+    /// playing, and it waits on the launch's and the sky's art as well as the
+    /// run's, since it opens on them. The Chapters card starts loading those
+    /// while it is up.
+    private func start(_ chapter: Chapter? = nil) {
+        guard chapter?.isBuilt ?? true else { return }
+        let missing = Self.art(for: chapter).filter { !GameScene.ArtWarmer.isReady($0) }
+        if let first = missing.first {
             guard !startWhenReady else { return }
             withAnimation(.easeOut(duration: 0.2)) { startWhenReady = true }
-            GameScene.ArtWarmer.whenReady(.run) {
+            for stage in missing { GameScene.ArtWarmer.warm(stage) }
+            GameScene.ArtWarmer.whenReady(first) {
                 startWhenReady = false
-                start()
+                start(chapter)
             }
             return
         }
-        Probe.mark("Play tapped")
-        scene.start()
-        withAnimation(.easeOut(duration: 0.35)) { phase = .intro }
+        Probe.mark(chapter.map { "chapter \($0.number) tapped" } ?? "Play tapped")
+        self.chapter = chapter
+        scene.start(chapter: chapter)
+        if chapter == .sky {
+            beginPlaying()
+        } else {
+            withAnimation(.easeOut(duration: 0.35)) { phase = .intro }
+        }
+    }
+
+    private static func art(for chapter: Chapter?) -> [GameScene.ArtWarmer.Stage] {
+        chapter == .sky ? [.run, .launch, .flight] : [.run]
     }
 
     /// The clip is over — either it played out or it was tapped away — and this
@@ -211,11 +266,14 @@ struct GameView: View {
     /// The theme starts here rather than on Play, so the clip runs silent and
     /// the music lands with Benny. Likewise the jump hint, which would otherwise
     /// have come and gone before there was anything to jump.
+    ///
+    /// Chapter 2 comes straight here from `start`, and never shows the jump
+    /// hint: there is nothing to jump in the sky.
     private func beginPlaying() {
         scene.note("run begins")
         Music.shared.play()
         withAnimation(.easeOut(duration: 0.35)) { phase = .playing }
-        if !seenJumpHint {
+        if chapter != .sky, !seenJumpHint {
             seenJumpHint = true
             show(.jump)
         }
@@ -227,6 +285,7 @@ struct GameView: View {
         scene.returnToTitle()
         Music.shared.stop()
         score = 0
+        chapter = nil
         withAnimation(.easeOut(duration: 0.3)) { phase = .title }
     }
 
@@ -245,8 +304,8 @@ struct GameView: View {
                     .contentTransition(.numericText())
                     .animation(.snappy, value: score)
 
-                if bestScore > 0 {
-                    Text("Best \(bestScore)")
+                if shownBest > 0 {
+                    Text("Best \(shownBest)")
                         .font(.system(size: 15, weight: .bold, design: .rounded))
                         // 0.7, up from 0.55. Sampled off the sky actually
                         // behind this corner of the HUD, 0.55 gives 4.01:1 and
@@ -261,6 +320,17 @@ struct GameView: View {
         }
         .padding(.horizontal, 20)
         .padding(.top, 8)
+    }
+
+    /// The best under the score: the main game's, or during a chapter run that
+    /// chapter's own, so it is counted in the same points as the score above
+    /// it — chapter 2 counts from 0, where the main game is at 100.
+    private var shownBest: Int {
+        switch chapter {
+        case nil: bestScore
+        case .chase: chaseBest
+        case .sky: skyBest
+        }
     }
 }
 

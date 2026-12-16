@@ -313,11 +313,14 @@ print("\(artwork) — \(art.width)x\(art.height)")
 print("found \(ordered.count) painted buttons\n")
 
 /// Whatever the layout turns out to be, the buttons are named in reading order.
-/// Four is the current title screen: PLAY, then LEADERBOARD and SETTINGS side
-/// by side, then ABOUT.
-private let names = ordered.count == 4
-    ? ["play", "leaderboard", "settings", "about"]
-    : (0..<ordered.count).map { "button\($0)" }
+/// Five is the current title screen: PLAY, then LEADERBOARD and SETTINGS side
+/// by side, then CHAPTERS and ABOUT. Four was the one before it, with ABOUT
+/// alone on the bottom row.
+private let names: [String] = switch ordered.count {
+case 5: ["play", "leaderboard", "settings", "chapters", "about"]
+case 4: ["play", "leaderboard", "settings", "about"]
+default: (0..<ordered.count).map { "button\($0)" }
+}
 
 private var block = ""
 for (name, fill) in zip(names, ordered) {

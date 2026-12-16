@@ -278,6 +278,26 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     /// hangs off this instead, so the music and the score arrive with Benny
     /// rather than four seconds ahead of him.
     var onIntroFinished: (() -> Void)?
+
+    /// Which chapter this run is, when it was started from the Chapters card,
+    /// or `nil` for the main game — see `Chapters.swift`. Set by `start` and
+    /// kept through `restart`, so "Tap to play again" plays the same chapter
+    /// again; cleared by `returnToTitle`.
+    ///
+    /// Chapter 1 is the main game's run, ending at the launch instead of going
+    /// on up (`launchFinished`). Chapter 2 is the main game's phase two, with
+    /// no run in front of it (`enterSky`). Neither changes how a single
+    /// obstacle or acorn behaves.
+    private(set) var chapter: Chapter?
+
+    /// Fires when Benny reaches the start of a chapter, so the Chapters card
+    /// can open it. Reported, not stored: the scene doesn't own the player's
+    /// progress, `GameView` hands it to `ChapterProgress`.
+    var onChapterReached: ((Chapter) -> Void)?
+
+    /// Whether this visit to chapter 2 has sat through the rabbit's standoff.
+    /// It plays in full the first time in and not on a retry — see `enterSky`.
+    private var standoffPlayed = false
     private var hasSpawnedLowObstacle = false
 
     /// How many benches this run has stood up, because the second one is the
@@ -2985,6 +3005,12 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         guard launchIncoming, !isLaunching, !isGameOver else { return }
         isLaunching = true
 
+        // The run is won from here: nothing can reach him in the clip. So this
+        // is where he gets to chapter 2 — in the main game or in chapter 1,
+        // which is the same hundred obstacles — and not the moment the score
+        // tips over, when whatever was already in flight can still end it.
+        onChapterReached?(.sky)
+
         // `launchIncoming` deliberately stays set. The house is still moving —
         // it has the whole wind-down left to travel — and the clip has to keep
         // riding the turf through it, because that leftward travel is what
@@ -3131,8 +3157,21 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
             },
             .wait(forDuration: turning + Launch.away),
 
-            .run { [weak self] in self?.beginPhaseTwo() },
+            .run { [weak self] in self?.launchFinished() },
         ]))
+    }
+
+    /// The rocket has flown out of shot. The main game goes on up into the
+    /// sky; chapter 1 ends here, on its card, with the high sky behind it —
+    /// the standoff that follows belongs to chapter 2, which opens on it.
+    private func launchFinished() {
+        guard chapter == .chase else {
+            beginPhaseTwo()
+            return
+        }
+        finishLaunch()
+        note("chapter 1 complete")
+        endGame(crashed: false, finale: true)
     }
 
     /// The one way out of the clip, whichever way it ended.
@@ -3202,7 +3241,7 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     /// flying phase builds from here is in ordinary scene coordinates with the
     /// frame where it has always been — which is what keeps physics possible
     /// when there is finally something up here to hit.
-    private func beginPhaseTwo() {
+    private func beginPhaseTwo(standoff: Bool = true) {
         finishLaunch()
 
         // The ground, and everything standing on it.
@@ -3218,7 +3257,31 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
                                    y: Layout.sceneSize.height / 2)
 
         isFlying = true
-        startFlying()
+        startFlying(standoff: standoff)
+    }
+
+    /// Chapter 2's way in: straight to the sky, with no run and no launch in
+    /// front of it.
+    ///
+    /// Made from the pieces the main game uses on its way up, so what follows
+    /// is the main game's own phase two and not a copy of it. The high sky is
+    /// put up at full strength, where the launch would have faded it in over
+    /// the climb, and `beginPhaseTwo` takes down the world `build` has just
+    /// stood up — in the same turn, so none of it is ever drawn. The score
+    /// starts at nought: a chapter counts its own points.
+    ///
+    /// The first time in, the rabbit's standoff plays in full, because that
+    /// is how the chapter begins. A retry flies Benny straight back in on his
+    /// serious face and hands him the lanes as he arrives: practising the
+    /// squirrels shouldn't mean watching the rabbit laugh every time.
+    private func enterSky() {
+        raiseHighSky()
+        highSky?.removeAllActions()
+        highSky?.alpha = 1
+        score = squadronStart
+        onScoreChange?(score)
+        beginPhaseTwo(standoff: !standoffPlayed)
+        standoffPlayed = true
     }
 
     /// The flying phase: Benny comes in from the left, the rabbit laughs at
@@ -3235,7 +3298,7 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     /// everything else: the poses, the bob, the recoil and the tilt. Each of
     /// those writes `position` or `zRotation` on a node of its own, so none of
     /// them can argue with a lane change — the trap `startAnger` describes.
-    private func startFlying() {
+    private func startFlying(standoff: Bool = true) {
         guard let pose = LaunchArt.flyFrames.last else { endGame(crashed: false); return }
 
         let width = Launch.houseWidth * LaunchArt.flyInHouses
@@ -3276,6 +3339,16 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         let arrive = {
             flier.run(entry)
             art.run(.sequence([.wait(forDuration: Flight.entry), .repeatForever(bob)]))
+        }
+
+        // A retry in chapter 2 (see `enterSky`): no saucer and no standoff. He
+        // flies in already on his serious face, and the lanes go live once he
+        // is on his mark — not before, because the squadron takes where his
+        // outline is from the flier the moment it starts.
+        guard standoff else {
+            settle(art)
+            flier.run(entry) { [weak self] in self?.afterStandoff() }
+            return
         }
 
         // No saucer, no clip — `runIntro`'s stance for missing art, and for the
@@ -3437,11 +3510,9 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     private func startSquadron() {
         guard let flier = childNode(withName: "flier") else { return }
         let lanes = Flight.laneHeights.indices.map { laneY($0) + Self.flierMiddle }
+        let from = squadronStart
         #if DEBUG
-        let from = HitboxLab.argument("-SquadronFrom").flatMap { Int($0) } ?? 0
         autoDodgeReset()
-        #else
-        let from = 0
         #endif
         let squadron = SquirrelSquadron(
             lanes: lanes,
@@ -3463,6 +3534,18 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         addChild(squadron)
         self.squadron = squadron
         squadron.begin(after: Squadron.firstSquirrelAfter)
+    }
+
+    /// Where phase two's count starts: nought, or `-SquadronFrom N` in a Debug
+    /// build. Clamped the way `SquirrelSquadron` clamps it, so chapter 2's
+    /// score, which starts here, agrees with the squadron's own count.
+    private var squadronStart: Int {
+        #if DEBUG
+        let from = HitboxLab.argument("-SquadronFrom").flatMap { Int($0) } ?? 0
+        return min(max(from, 0), Squadron.length - 1)
+        #else
+        return 0
+        #endif
     }
 
     /// One lane up or down from wherever he is heading.
@@ -4033,17 +4116,27 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     /// thousand points up in the sky, and anything positioned in the scene would
     /// be left behind on the ground.
     private func showFinale() {
+        // A chapter played from the Chapters card ends on its own card; the
+        // main game ends on the story's. Called here rather than handed to
+        // `map`, whose closure isn't on the main actor `Finale` is.
+        let lines: [(text: String, size: CGFloat, drop: CGFloat)]
+        if let chapter {
+            lines = Finale.chapterLines(chapter)
+        } else {
+            lines = Finale.lines
+        }
+
         // Walk down the lines to find each centre, then recentre the block.
         var centres: [CGFloat] = []
         var cursor: CGFloat = 0
-        for line in Finale.lines {
+        for line in lines {
             cursor -= line.drop
             centres.append(cursor)
         }
         let shift = -((centres.first ?? 0) + (centres.last ?? 0)) / 2
 
-        for (line, centre) in zip(Finale.lines, centres) {
-            let isHeadline = line.size == Finale.lines.first?.size
+        for (line, centre) in zip(lines, centres) {
+            let isHeadline = line.size == lines.first?.size
             let label = SKLabelNode(
                 fontNamed: isHeadline ? "AvenirNextCondensed-Heavy"
                                       : "AvenirNextCondensed-Medium")
@@ -4087,22 +4180,35 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         ]))
     }
 
-    /// Rolls the opening clip, and then begins play.
+    /// Rolls the opening clip, and then begins play — or, for chapter 2,
+    /// skips the run and the launch and opens in the sky.
     ///
     /// `hasStarted` is deliberately not cleared by `restart`, so retrying after
     /// a crash drops straight back into the run rather than bouncing the player
     /// out to the title screen — and, now, without sitting through the clip
     /// again. Backing out to the title does clear it, so the next Play plays it.
-    func start() {
-        runIntro()
+    func start(chapter: Chapter? = nil) {
+        self.chapter = chapter
+        standoffPlayed = false
+        if let chapter { note("chapter \(chapter.number) starts") }
+        guard chapter == .sky else {
+            runIntro()
+            return
+        }
+        // Set first, so `restart` builds the world without the clip standing
+        // in it, and then takes that world straight up — see `enterSky`.
+        hasStarted = true
+        restart()
     }
 
     /// Winds the world back to its opening state and stops play, so the title
     /// screen has a fresh run waiting behind it rather than a half-finished one.
     func returnToTitle() {
         // Cleared first: `restart` rebuilds the world, and whether that world
-        // has the opening clip standing in it turns on this.
+        // has the opening clip standing in it turns on this. The chapter too,
+        // or the world it rebuilds would be chapter 2's sky.
         hasStarted = false
+        chapter = nil
         restart()
     }
 
@@ -4165,6 +4271,9 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         onScoreChange?(0)
         onRetry?()
         build()
+
+        // Chapter 2 never touches the ground: every retry goes straight back up.
+        if chapter == .sky { enterSky() }
     }
 }
 

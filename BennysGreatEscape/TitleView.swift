@@ -18,9 +18,20 @@ struct TitleView: View {
     let bestScore: Int
     let onStart: () -> Void
 
+    /// A tile on the Chapters card was tapped. Handed up to `GameView`, which
+    /// owns the scene, the same way PLAY's `onStart` is.
+    let onStartChapter: (Chapter) -> Void
+
     @State private var showingAbout = false
     @State private var showingSettings = false
     @State private var showingLeaderboard = false
+    @State private var showingChapters = false
+
+    /// Any popup at all, which is what the title screen behind them goes dead
+    /// for.
+    private var showingPopup: Bool {
+        showingSettings || showingLeaderboard || showingAbout || showingChapters
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -54,11 +65,14 @@ struct TitleView: View {
                     target(Art.settings, in: size) { openSettings() }
                         .accessibilityLabel("Settings")
 
+                    target(Art.chapters, in: size) { openChapters() }
+                        .accessibilityLabel("Chapters")
+
                     target(Art.about, in: size) { openAbout() }
                         .accessibilityLabel("About")
                 }
-                .allowsHitTesting(!showingSettings && !showingLeaderboard && !showingAbout)
-                .accessibilityHidden(showingSettings || showingLeaderboard || showingAbout)
+                .allowsHitTesting(!showingPopup)
+                .accessibilityHidden(showingPopup)
 
                 // Popups, not screens: Benny and the logo stay put and dim
                 // behind them rather than being redrawn a second time — see
@@ -85,6 +99,22 @@ struct TitleView: View {
 
                     LeaderboardView(bestScore: bestScore, onDismiss: closeLeaderboard)
                         .frame(width: size.width * 0.42, height: size.height * 0.86)
+                        .position(x: size.width / 2, y: size.height / 2)
+                        .transition(.scale(scale: 0.92).combined(with: .opacity))
+                }
+
+                // Wider than the leaderboard's card: two chapters sit side by
+                // side, each with a picture, and at the leaderboard's width
+                // those pictures came out stamp-sized on the smaller phones.
+                if showingChapters {
+                    Color.black.opacity(0.45)
+                        .ignoresSafeArea()
+                        .transition(.opacity)
+                        .onTapGesture { closeChapters() }
+
+                    ChaptersView(onPlay: onStartChapter, onDismiss: closeChapters)
+                        .frame(width: size.width * 0.58)
+                        .frame(maxHeight: size.height * 0.88)
                         .position(x: size.width / 2, y: size.height / 2)
                         .transition(.scale(scale: 0.92).combined(with: .opacity))
                 }
@@ -128,6 +158,18 @@ struct TitleView: View {
     private func closeLeaderboard() {
         withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
             showingLeaderboard = false
+        }
+    }
+
+    private func openChapters() {
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+            showingChapters = true
+        }
+    }
+
+    private func closeChapters() {
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+            showingChapters = false
         }
     }
 
@@ -207,9 +249,14 @@ private enum Art {
     // `MeasureTitleButtons.swift` — this new painting's wood grain and
     // lighting fall outside the script's `isTimber` colour test across most of
     // the button, so the automated pass only ever caught a thin band through
-    // the lettering (406x29 instead of the true ~440x143). LEADERBOARD,
-    // SETTINGS and ABOUT are pale stone rather than timber, matched the
-    // script's `isStone` test fine, and are pasted straight from its output.
+    // the lettering (406x29 instead of the true ~440x143). The four small
+    // buttons are pale stone rather than timber, match the script's `isStone`
+    // test fine, and are pasted straight from its output.
+    //
+    // Repainted in December 2026 with CHAPTERS added: the small buttons are a
+    // two-by-two grid now, LEADERBOARD and SETTINGS on top where they always
+    // were, CHAPTERS and ABOUT below. Only that bottom row changed in the
+    // painting, so PLAY and the top row keep their numbers.
     static let play = Button(
         tap: Rect(x0: 0.551, y0: 0.464, x1: 0.814, y1: 0.648),
         paint: Rect(x0: 0.564, y0: 0.472, x1: 0.802, y1: 0.640),
@@ -220,7 +267,8 @@ private enum Art {
     // of the gap between them rather than the script's plain 10% margin —
     // these two sit close enough side by side that the usual margin has them
     // overlap, and whichever target the ZStack adds second (SETTINGS) would
-    // quietly win the shared strip.
+    // quietly win the shared strip. CHAPTERS and ABOUT, below them, are
+    // trimmed the same way.
     static let leaderboard = Button(
         tap: Rect(x0: 0.521, y0: 0.658, x1: 0.685, y1: 0.775),
         paint: Rect(x0: 0.528, y0: 0.662, x1: 0.680, y1: 0.770),
@@ -233,13 +281,19 @@ private enum Art {
         cornerRadius: 0.20
     )
 
+    static let chapters = Button(
+        tap: Rect(x0: 0.522, y0: 0.789, x1: 0.685, y1: 0.904),
+        paint: Rect(x0: 0.529, y0: 0.794, x1: 0.680, y1: 0.899),
+        cornerRadius: 0.22
+    )
+
     static let about = Button(
-        tap: Rect(x0: 0.591, y0: 0.784, x1: 0.776, y1: 0.898),
-        paint: Rect(x0: 0.599, y0: 0.789, x1: 0.768, y1: 0.893),
-        cornerRadius: 0.20
+        tap: Rect(x0: 0.685, y0: 0.789, x1: 0.848, y1: 0.904),
+        paint: Rect(x0: 0.690, y0: 0.794, x1: 0.841, y1: 0.899),
+        cornerRadius: 0.22
     )
 }
 
 #Preview {
-    TitleView(bestScore: 17, onStart: {})
+    TitleView(bestScore: 17, onStart: {}, onStartChapter: { _ in })
 }

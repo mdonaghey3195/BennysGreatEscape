@@ -923,6 +923,17 @@ extension GameScene {
             ("is coming soon", 20, 26),
             ("Tap to play again", 20, 48),
         ]
+
+        /// The card a chapter ends on when it was played from the Chapters
+        /// card: which chapter, its name, and the way to play it again, on the
+        /// same spacing as the story's card above.
+        static func chapterLines(_ chapter: Chapter) -> [(text: String, size: CGFloat, drop: CGFloat)] {
+            [
+                ("Chapter \(chapter.number) complete!", 38, 0),
+                (chapter.title, 20, 48),
+                ("Tap to play again", 20, 48),
+            ]
+        }
     }
 
 }
