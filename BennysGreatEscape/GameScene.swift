@@ -298,6 +298,25 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     /// Whether this visit to chapter 2 has sat through the rabbit's standoff.
     /// It plays in full the first time in and not on a retry — see `enterSky`.
     private var standoffPlayed = false
+
+    /// The bonus bones in phase two (`Squadron.Bones`): caught so far this
+    /// run, at stake until the end of the phase, when they are banked into
+    /// the score; or lost, if an acorn gets him first.
+    enum Bonus: Equatable {
+        case none
+        case atStake(Int)
+        case banked(Int)
+        case lost(Int)
+    }
+
+    /// Every change to the bonus, in points, for the line under the score.
+    var onBonus: ((Bonus) -> Void)?
+
+    private var bonesCaught = 0
+
+    /// The bones banked at the end of phase two this run, for chapter 2's best
+    /// haul: nought until then, and if he never gets there.
+    private(set) var bankedBones = 0
     private var hasSpawnedLowObstacle = false
 
     /// How many benches this run has stood up, because the second one is the
@@ -3526,14 +3545,38 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
             self.onScoreChange?(self.score)
         }
         squadron.onFinished = { [weak self] in
+            self?.bankBones()
             self?.endGame(crashed: false, finale: true)
         }
+        squadron.onBone = { [weak self] in self?.caughtBone() }
         squadron.note = { [weak self] in self?.note($0) }
         // Over Benny, so an acorn that hits him is drawn hitting him.
         squadron.zPosition = 11
         addChild(squadron)
         self.squadron = squadron
         squadron.begin(after: Squadron.firstSquirrelAfter)
+    }
+
+    /// A bone caught: the bonus goes up, Benny barks, and the phone gives a
+    /// soft knock. The points stay at stake until the end of the phase.
+    private func caughtBone() {
+        guard !isGameOver else { return }
+        bonesCaught += 1
+        onBonus?(.atStake(bonesCaught * Squadron.Bones.worth))
+        Sfx.shared.bark()
+        Haptics.bone()
+    }
+
+    /// The end of phase two: the bones caught go into the score, before the
+    /// run's score is reported, so the leaderboard and the bests see them.
+    private func bankBones() {
+        guard bonesCaught > 0, bankedBones == 0, !isGameOver else { return }
+        let bonus = bonesCaught * Squadron.Bones.worth
+        bankedBones = bonesCaught
+        score += bonus
+        onScoreChange?(score)
+        onBonus?(.banked(bonus))
+        note("banked \(bonesCaught) bones, +\(bonus)")
     }
 
     /// Where phase two's count starts: nought, or `-SquadronFrom N` in a Debug
@@ -3894,9 +3937,16 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         // In the sky the only thing to hit is an acorn, judged the way a jump
         // prop is: his outlines against its disc, every frame, after `update`
         // has moved it — so it sees exactly what this frame will draw.
+        //
+        // A bone is caught the same way, against a much bigger disc, and only
+        // if no acorn got him first.
         if isFlying {
-            if let squadron, squadron.acorn(touching: flierOutlines) != nil {
+            guard let squadron else { return }
+            let outlines = flierOutlines
+            if squadron.acorn(touching: outlines) != nil {
                 hitByAcorn()
+            } else {
+                _ = squadron.catchBone(touching: outlines)
             }
             return
         }
@@ -4042,6 +4092,12 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         guard !isGameOver else { return }
         isGameOver = true
         note("game over")
+        // Bones only count at the end of the phase. Anything else ends the run
+        // with them still at stake, and they are gone.
+        if !finale, bonesCaught > 0, bankedBones == 0 {
+            onBonus?(.lost(bonesCaught * Squadron.Bones.worth))
+            note("lost \(bonesCaught) bones")
+        }
         physicsWorld.speed = 0
         scenery.isPaused = true
         // He is still flying when the phase runs out, and a frozen scene with
@@ -4121,7 +4177,7 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         // `map`, whose closure isn't on the main actor `Finale` is.
         let lines: [(text: String, size: CGFloat, drop: CGFloat)]
         if let chapter {
-            lines = Finale.chapterLines(chapter)
+            lines = Finale.chapterLines(chapter, bones: bankedBones)
         } else {
             lines = Finale.lines
         }
@@ -4268,7 +4324,11 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         activeCliff = nil
         activeCliffGap = 0
 
+        bonesCaught = 0
+        bankedBones = 0
+
         onScoreChange?(0)
+        onBonus?(.none)
         onRetry?()
         build()
 
@@ -4415,9 +4475,10 @@ extension GameScene {
     /// dodges the way a careful person would, so a whole run can be watched
     /// with nobody at the screen. It sees a throw only a reaction after its
     /// wind-up starts — the same reaction the fairness check allows a player
-    /// — and plans its way through what it has seen (`SquadronBot`). Without
-    /// it Benny sits in his lane and the squirrels get him sooner or later,
-    /// which is the other thing worth watching.
+    /// — and plans its way through what it has seen (`SquadronBot`), going
+    /// for each bonus bone too once it has seen it. Without it Benny sits in
+    /// his lane and the squirrels get him sooner or later, which is the other
+    /// thing worth watching.
     static let autoDodges = HitboxLab.arguments.contains("-AutoDodge")
     private static var autoDodgeLook: TimeInterval = 0
 
@@ -4434,8 +4495,14 @@ extension GameScene {
         Self.autoDodgeLook = now + 0.05
 
         let known = squadron.threats().filter { $0.tell <= now - Squadron.reaction && $0.end > now }
+        // A bone, once it has been in view a reaction's worth.
+        var bone = squadron.boneWindow()
+        if let seen = bone, seen.tell > now - Squadron.reaction || seen.end <= now {
+            bone = nil
+        }
         if let lane = SquadronBot.nextLane(from: here, threats: known, now: now,
-                                           lanes: Flight.laneHeights.count, laneChange: Flight.laneChange) {
+                                           lanes: Flight.laneHeights.count, laneChange: Flight.laneChange,
+                                           bone: bone) {
             changeLane(by: lane > here ? 1 : -1)
         }
     }

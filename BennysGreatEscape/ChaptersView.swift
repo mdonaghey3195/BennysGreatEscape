@@ -28,6 +28,7 @@ struct ChaptersView: View {
     @AppStorage(ChapterProgress.reachedKey) private var reached = 1
     @AppStorage(ChapterProgress.chaseBestKey) private var chaseBest = 0
     @AppStorage(ChapterProgress.skyBestKey) private var skyBest = 0
+    @AppStorage(ChapterProgress.skyBonesKey) private var skyBones = 0
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -205,7 +206,7 @@ struct ChaptersView: View {
             } else if !open {
                 Text("Reach \(GameScene.Launch.trigger) to unlock")
             } else if points >= chapter.length {
-                Label("Complete", systemImage: "checkmark.seal.fill")
+                Label(completeText(chapter), systemImage: "checkmark.seal.fill")
                     .foregroundStyle(GameStyle.amberDeep)
             } else if points > 0 {
                 Text("Best \(points) / \(chapter.length)")
@@ -219,11 +220,20 @@ struct ChaptersView: View {
         .minimumScaleFactor(0.75)
     }
 
+    /// "Complete", with chapter 2's best haul of bones once there is one.
+    private func completeText(_ chapter: Chapter) -> String {
+        guard chapter == .sky, skyBones > 0 else { return "Complete" }
+        return "Complete · \(skyBones)/\(GameScene.Squadron.Bones.schedule.count) bones"
+    }
+
     private func accessibleStatus(_ chapter: Chapter, open: Bool) -> String {
         let points = best(chapter)
         if !chapter.isBuilt { return "Coming soon" }
         if !open { return "Locked. Reach \(GameScene.Launch.trigger) to unlock" }
-        if points >= chapter.length { return "Complete" }
+        if points >= chapter.length {
+            guard chapter == .sky, skyBones > 0 else { return "Complete" }
+            return "Complete, \(skyBones) of \(GameScene.Squadron.Bones.schedule.count) bones"
+        }
         if points > 0 { return "Best \(points) of \(chapter.length)" }
         return "Not played yet"
     }

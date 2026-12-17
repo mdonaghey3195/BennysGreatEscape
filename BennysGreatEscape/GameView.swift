@@ -23,6 +23,10 @@ struct GameView: View {
     /// own copy, which is the one that decides how the run goes.
     @State private var chapter: Chapter?
 
+    /// The bonus bones' line under the score in phase two: at stake, banked
+    /// into the score at the end of the phase, or lost to an acorn.
+    @State private var bonus: GameScene.Bonus = .none
+
     /// Built once and held. Creating the scene inside `body` — even indirectly,
     /// via a `GeometryReader` — hands `SpriteView` a brand new scene on every
     /// re-render, so recording a best score would restart the game that just
@@ -152,6 +156,7 @@ struct GameView: View {
                         scene.note("test run: chapter \(chapter.number) at \($0) kept out of its best")
                     } else {
                         ChapterProgress.record($0, in: chapter)
+                        if chapter == .sky { ChapterProgress.recordBones(scene.bankedBones) }
                         scene.note("chapter \(chapter.number) over at \($0), best \(ChapterProgress.best(chapter))")
                     }
                 } else if Leaderboard.isTestRun {
@@ -169,6 +174,25 @@ struct GameView: View {
                 Music.shared.duck()
             }
             scene.onRetry = { Music.shared.unduck() }
+            scene.onBonus = { change in
+                switch change {
+                case .none:
+                    bonus = .none
+                case .atStake:
+                    withAnimation(.snappy) { bonus = change }
+                case .banked:
+                    // It brightens as the score takes it, then goes.
+                    withAnimation(.snappy) { bonus = change }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
+                        if bonus == change {
+                            withAnimation(.easeOut(duration: 0.4)) { bonus = .none }
+                        }
+                    }
+                case .lost:
+                    // It reddens and drops away.
+                    withAnimation(.easeIn(duration: 0.8)) { bonus = change }
+                }
+            }
             scene.onChapterReached = { reached in
                 ChapterProgress.reach(reached)
                 scene.note("reached chapter \(reached.number)")
@@ -304,6 +328,8 @@ struct GameView: View {
                     .contentTransition(.numericText())
                     .animation(.snappy, value: score)
 
+                bonusLine
+
                 if shownBest > 0 {
                     Text("Best \(shownBest)")
                         .font(.system(size: 15, weight: .bold, design: .rounded))
@@ -320,6 +346,58 @@ struct GameView: View {
         }
         .padding(.horizontal, 20)
         .padding(.top, 8)
+    }
+
+    /// The bonus bones caught, under the score: a bone and the points, at
+    /// stake in the same ink as "Best", amber as they are banked into the
+    /// score, red as they are lost. Only there once he has caught one.
+    @ViewBuilder
+    private var bonusLine: some View {
+        if let points = bonusPoints {
+            HStack(spacing: 5) {
+                BoneGlyph()
+                    .frame(width: 22, height: 11)
+                Text("+\(points)")
+                    .contentTransition(.numericText())
+            }
+            .font(.system(size: 17, weight: .heavy, design: .rounded))
+            .foregroundStyle(bonusColour)
+            .scaleEffect(bonus == .banked(points) ? 1.15 : 1, anchor: .trailing)
+            .offset(y: bonusLost ? 26 : 0)
+            .rotationEffect(.degrees(bonusLost ? 12 : 0), anchor: .trailing)
+            .opacity(bonusLost ? 0 : 1)
+            .transition(.opacity)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(bonusDescription(points))
+        }
+    }
+
+    private var bonusPoints: Int? {
+        switch bonus {
+        case .none: nil
+        case .atStake(let points), .banked(let points), .lost(let points): points
+        }
+    }
+
+    private var bonusLost: Bool {
+        if case .lost = bonus { return true }
+        return false
+    }
+
+    private var bonusColour: Color {
+        switch bonus {
+        case .banked: GameStyle.amberDeep
+        case .lost: Color(red: 0.72, green: 0.13, blue: 0.10)
+        case .none, .atStake: .black.opacity(0.7)
+        }
+    }
+
+    private func bonusDescription(_ points: Int) -> String {
+        switch bonus {
+        case .banked: "Bonus of \(points) banked"
+        case .lost: "Bonus of \(points) lost"
+        case .none, .atStake: "Bonus of \(points) at stake"
+        }
     }
 
     /// The best under the score: the main game's, or during a chapter run that

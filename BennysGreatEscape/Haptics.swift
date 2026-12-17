@@ -62,6 +62,13 @@ enum Haptics {
         heavy.prepare()
     }
 
+    /// A bonus bone caught. The slide's weight, softened: a reward should be
+    /// felt, but never as much as anything that ends a run.
+    static func bone() {
+        medium.impactOccurred(intensity: 0.7)
+        medium.prepare()
+    }
+
     /// A change of lane in the sky. The selection tick rather than an impact:
     /// it's a step between fixed positions, which is what that feedback is
     /// for, and it comes far more often than a landing does.

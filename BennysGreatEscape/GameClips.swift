@@ -791,6 +791,78 @@ extension GameScene {
 
         /// How fast an acorn turns over in flight, in turns a second.
         static let acornSpin: CGFloat = 1.5
+
+        /// Bonus bones, the board's strip under the run: eight a run, each
+        /// floating in on a parachute with an attack, five points apiece,
+        /// and banked into the score only if Benny gets to the end of phase
+        /// two. Hit first and they're lost.
+        ///
+        /// Every bone is placed so that it can be caught without a hit — the
+        /// fairness check proves it with the bone in, against everything
+        /// already coming — but not by sitting still: it comes just ahead of
+        /// an acorn, or across a lane or two, so going for it is a risk.
+        enum Bones {
+            /// How a bone is placed against the attack it comes with.
+            enum Style {
+                /// Clear of everything, in a lane he isn't in: to show what a
+                /// bone is.
+                case free
+                /// In a single acorn's lane, just ahead of it: in, then out.
+                case ahead
+                /// Two lanes from him, where he is at an edge.
+                case twoOver
+                /// In a lane the attack is thrown down, beside the way through.
+                case beside
+                /// With three at once, or two slow and one medium.
+                case beforeVolley
+            }
+
+            /// When each comes due, by points into phase two, and how it is
+            /// placed. One at a time, with the first attack it can be placed
+            /// with once it is due; one due before a debug start never comes.
+            static let schedule: [(at: Int, style: Style)] = [
+                (1, .free), (10, .ahead), (23, .twoOver), (30, .twoOver),
+                (42, .beside), (52, .beside), (70, .beforeVolley), (88, .beforeVolley),
+            ]
+            static let worth = 5
+
+            /// How fast a bone drifts in, slower than any acorn, so it is in
+            /// view for about two seconds before it reaches him: along its
+            /// lane from off the right edge, bobbing a little under its
+            /// parachute. It used to come in high and settle into the lane,
+            /// but in the top lane that took it straight through the score.
+            static let speed: CGFloat = 340
+            static let enterX: CGFloat = 860
+            static let bob: CGFloat = 4
+            static let bobPeriod: TimeInterval = 1.4
+
+            /// Its catching disc: much bigger than an acorn's, so being in its
+            /// lane as it reaches him is enough, even partway through a move.
+            static let catchRadius: CGFloat = 18
+
+            /// How much later a bone's attack may be thrown than the beat
+            /// would have it, to line its acorns up with the bone.
+            static let shifts: [TimeInterval] = [0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9]
+
+            /// Never closer than this to an acorn in its lane, before or
+            /// after it, and how close each style aims for. Tuned on the
+            /// model (Dec 2026): a bot with a person's reaction caught all
+            /// eight in each of twenty runs without a hit, and one that
+            /// ignored them caught two or three by chance.
+            static let closest: TimeInterval = 0.2
+            static func aim(_ style: Style) -> TimeInterval {
+                switch style {
+                case .free: 3
+                case .ahead, .twoOver: 0.35
+                case .beside: 0.3
+                case .beforeVolley: 0.25
+                }
+            }
+
+            /// A bone with no place found after this many attacks takes the
+            /// first fair place it can, whatever its style asks for.
+            static let patience = 6
+        }
     }
 
 
@@ -925,14 +997,19 @@ extension GameScene {
         ]
 
         /// The card a chapter ends on when it was played from the Chapters
-        /// card: which chapter, its name, and the way to play it again, on the
-        /// same spacing as the story's card above.
-        static func chapterLines(_ chapter: Chapter) -> [(text: String, size: CGFloat, drop: CGFloat)] {
-            [
+        /// card: which chapter, its name, the bones banked if there were any,
+        /// and the way to play it again, on the same spacing as the story's
+        /// card above.
+        static func chapterLines(_ chapter: Chapter, bones: Int) -> [(text: String, size: CGFloat, drop: CGFloat)] {
+            var lines: [(text: String, size: CGFloat, drop: CGFloat)] = [
                 ("Chapter \(chapter.number) complete!", 38, 0),
                 (chapter.title, 20, 48),
-                ("Tap to play again", 20, 48),
             ]
+            if bones > 0 {
+                lines.append(("\(bones) of \(Squadron.Bones.schedule.count) bones, +\(bones * Squadron.Bones.worth)", 20, 26))
+            }
+            lines.append(("Tap to play again", 20, 48))
+            return lines
         }
     }
 

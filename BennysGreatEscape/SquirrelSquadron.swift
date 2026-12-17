@@ -20,9 +20,15 @@
 //  before it commits to it (`SquadronFairness`). The squirrels are drawn with
 //  plain shapes until their art arrives.
 //
+//  It brings in the bonus bones too, eight a run on parachutes, each with an
+//  attack and placed so that it can be caught without a hit but not by
+//  sitting still (`Squadron.Bones`). The bones are plain shapes for now too.
+//
 //  The scene steps it each frame (`step`), asks whether an acorn is touching
-//  Benny (`acorn(touching:)`), and hears from it when an attack has got past
-//  him (`onDodged`) and when the run is over (`onFinished`).
+//  Benny (`acorn(touching:)`) and whether he has caught a bone
+//  (`catchBone(touching:)`), and hears from it when an attack has got past
+//  him (`onDodged`), when he has caught a bone (`onBone`) and when the run is
+//  over (`onFinished`).
 //
 
 import SpriteKit
@@ -45,6 +51,17 @@ final class SquirrelSquadron: SKNode {
         var new = false
     }
 
+    /// When a bone is over Benny, along which lane: being in that lane at any
+    /// moment of it catches the bone. The fairness check can be asked to
+    /// keep one catchable, and a debug build's AutoDodge goes for them.
+    struct BoneWindow {
+        let lane: Int
+        /// When it came in.
+        let tell: TimeInterval
+        let start: TimeInterval
+        let end: TimeInterval
+    }
+
     /// The heights the acorns fly along, bottom lane first: through the middle
     /// of Benny's outline in each lane.
     private let lanes: [CGFloat]
@@ -62,6 +79,9 @@ final class SquirrelSquadron: SKNode {
 
     /// Once, when the last point is in and the squirrels have flown off.
     var onFinished: (() -> Void)?
+
+    /// Once for each bone Benny catches.
+    var onBone: (() -> Void)?
 
     /// The scene's `note`, so the hitch log and the debug notes can say what
     /// the squadron was doing.
@@ -94,6 +114,16 @@ final class SquirrelSquadron: SKNode {
     private var finishAt: TimeInterval?
     private var hasFinished = false
 
+    /// Bones on their way in, uncaught: one at a time, kept until off the
+    /// left edge once past him.
+    private var bones: [Bone] = []
+    /// The bones still to come, in order (`Squadron.Bones.schedule`).
+    private var bonesDue: [(at: Int, style: Dials.Bones.Style)] = []
+    /// Attacks committed since the next bone came due with no place for it.
+    private var boneTries = 0
+    /// Bones brought in, for the notes.
+    private var bonesLaunched = 0
+
     /// Where every acorn leaves from: the muzzle of a cannon at rest on a
     /// squirrel on its perch. The cannon's aim and kick are only drawing.
     private static let muzzleX = Dials.perchX + Squirrel.cannonRest.x + Squirrel.muzzle.x
@@ -124,6 +154,14 @@ final class SquirrelSquadron: SKNode {
         var passed = false
     }
 
+    /// A bone on its parachute, coming in along a lane from `launch`.
+    private struct Bone {
+        let node: SKNode
+        let lane: Int
+        let launch: TimeInterval
+        var passed = false
+    }
+
     /// `points` is where the run starts counting from: 0, or later for a
     /// debug start (`-SquadronFrom`).
     init(lanes: [CGFloat], bennyFront: CGFloat, bennyBack: CGFloat, startingAt points: Int,
@@ -137,6 +175,7 @@ final class SquirrelSquadron: SKNode {
         self.stage = Dials.stage(at: start)
         super.init()
         name = "squadron"
+        bonesDue = Dials.Bones.schedule.filter { $0.at >= start }
     }
 
     required init?(coder aDecoder: NSCoder) {
@@ -208,6 +247,25 @@ final class SquirrelSquadron: SKNode {
         }
         acorns = kept
 
+        var keptBones: [Bone] = []
+        keptBones.reserveCapacity(bones.count)
+        for var bone in bones {
+            let age = now - bone.launch
+            let x = Dials.Bones.enterX - Dials.Bones.speed * CGFloat(age)
+            let bob = Dials.Bones.bob * CGFloat(sin(2 * .pi * age / Dials.Bones.bobPeriod))
+            bone.node.position = CGPoint(x: x, y: lanes[bone.lane] + bob)
+            if !bone.passed, x + Dials.Bones.catchRadius < bennyBack {
+                bone.passed = true
+                note?("bone missed")
+            }
+            if x < -60 {
+                bone.node.removeFromParent()
+            } else {
+                keptBones.append(bone)
+            }
+        }
+        bones = keptBones
+
         if let finishAt {
             if !hasFinished, now >= finishAt {
                 hasFinished = true
@@ -231,6 +289,27 @@ final class SquirrelSquadron: SKNode {
             }
         }
         return nil
+    }
+
+    /// Catches a bone touching any of these outlines, if one is, and says
+    /// whether it did. Only bones not yet past him are asked.
+    func catchBone(touching outlines: [[CGPoint]]) -> Bool {
+        guard let index = bones.firstIndex(where: { bone in
+            !bone.passed && outlines.contains {
+                HitTest.overlaps($0, disc: bone.node.position, radius: Dials.Bones.catchRadius)
+            }
+        }) else { return false }
+        let bone = bones.remove(at: index)
+        note?("bone caught")
+        pop(bone)
+        onBone?()
+        return true
+    }
+
+    /// The bone on its way and not yet past him, if there is one.
+    func boneWindow() -> BoneWindow? {
+        guard let bone = bones.first(where: { !$0.passed }) else { return nil }
+        return boneWindow(lane: bone.lane, launch: bone.launch)
     }
 
     /// Everything still to come over Benny: acorns in the air and throws
@@ -332,31 +411,47 @@ final class SquirrelSquadron: SKNode {
         }
 
         let benny = bennyLane() ?? 1
-        let lead = Dials.hop + Dials.settle
-        for option in options(benny: benny) where option.attacks <= remaining {
-            let planned = option.shots.map { shot -> Throw in
-                let tell = now + lead + shot.after
-                return Throw(lane: shot.lane, squirrel: shot.squirrel, tell: tell,
-                             fire: tell + stage.windUp, speed: shot.speed, marked: shot.marked,
-                             attack: nextAttack + shot.group)
+        // A bone on its way that he can still catch: plans that leave him able
+        // to are tried first, and only if none of those is fair is it let go.
+        let keep = catchableBone(benny: benny)
+        for keepingBone in keep == nil ? [false] : [true, false] {
+            for option in options(benny: benny) where option.attacks <= remaining {
+                let planned = throwsFor(option)
+                guard squirrelsAreFree(for: planned) else { continue }
+                if planned.isEmpty {
+                    commit(option, planned)
+                    return
+                }
+                if SquadronFairness.allows(threats() + dangers(of: planned), benny: benny, now: now,
+                                           gap: stage.gap, lanes: lanes.count,
+                                           catching: keepingBone ? keep : nil) {
+                    commitBringingBone(option, planned, benny: benny)
+                    return
+                }
+                note?("not fair: \(option.name)")
             }
-            guard squirrelsAreFree(for: planned) else { continue }
-            if planned.isEmpty {
-                commit(option, planned)
-                return
-            }
-            let fresh = planned.map { t -> Threat in
-                let span = danger(fire: t.fire, speed: t.speed)
-                return Threat(lane: t.lane, tell: t.tell, start: span.start, end: span.end, new: true)
-            }
-            if SquadronFairness.allows(threats() + fresh, benny: benny, now: now, gap: stage.gap,
-                                       lanes: lanes.count) {
-                commit(option, planned)
-                return
-            }
-            note?("not fair: \(option.name)")
         }
         nextDecision = now + 0.25
+    }
+
+    /// An option's shots as throws decided on now, `shift` later than the
+    /// beat would have them.
+    private func throwsFor(_ option: Option, shift: TimeInterval = 0) -> [Throw] {
+        let lead = Dials.hop + Dials.settle
+        return option.shots.map { shot -> Throw in
+            let tell = now + lead + shot.after + shift
+            return Throw(lane: shot.lane, squirrel: shot.squirrel, tell: tell,
+                         fire: tell + stage.windUp, speed: shot.speed, marked: shot.marked,
+                         attack: nextAttack + shot.group)
+        }
+    }
+
+    /// Throws not yet committed to, as the fairness check sees them.
+    private func dangers(of planned: [Throw]) -> [Threat] {
+        planned.map { t -> Threat in
+            let span = danger(fire: t.fire, speed: t.speed)
+            return Threat(lane: t.lane, tell: t.tell, start: span.start, end: span.end, new: true)
+        }
     }
 
     /// Whether each squirrel is done with its last throw in time for this
@@ -371,7 +466,7 @@ final class SquirrelSquadron: SKNode {
         return true
     }
 
-    private func commit(_ option: Option, _ planned: [Throw]) {
+    private func commit(_ option: Option, _ planned: [Throw], shift: TimeInterval = 0) {
         for attack in Set(planned.map(\.attack)) {
             attacksLeft[attack] = planned.filter { $0.attack == attack }.count
         }
@@ -393,8 +488,8 @@ final class SquirrelSquadron: SKNode {
             squirrel.busyUntil = start + Dials.hop + Dials.settle
         }
         let span = option.shots.map { $0.after }.max() ?? 0
-        nextDecision = now + span + (option.pause ?? stage.beat)
-        note?(option.name)
+        nextDecision = now + shift + span + (option.pause ?? stage.beat)
+        note?(shift > 0 ? "\(option.name), \(Int((shift * 1000).rounded())) ms later for a bone" : option.name)
     }
 
     /// The options a stage's plan offers, likeliest first.
@@ -573,6 +668,237 @@ final class SquirrelSquadron: SKNode {
     private func laneMap() -> [Int]? {
         let map = lanes.indices.compactMap { squirrelIndex(in: $0) }
         return map.count == lanes.count ? map : nil
+    }
+
+    // MARK: - Bones
+
+    /// Commits a fair attack, bringing the next bone in with it if one is due,
+    /// none is on its way, and there is a place for it.
+    private func commitBringingBone(_ option: Option, _ planned: [Throw], benny: Int) {
+        if let due = bonesDue.first, points >= due.at, !bones.contains(where: { !$0.passed }) {
+            if let place = placeBone(due.style, with: option, benny: benny) {
+                commit(option, place.planned, shift: place.shift)
+                launchBone(in: place.lane, style: due.style, clearance: place.clearance)
+                bonesDue.removeFirst()
+                boneTries = 0
+                return
+            }
+            boneTries += 1
+        }
+        commit(option, planned)
+    }
+
+    /// The bone on its way, if he can still catch it with what is already
+    /// coming: what the next plan should leave him able to do. One he has
+    /// already let go by is no reason to hold anything back.
+    private func catchableBone(benny: Int) -> BoneWindow? {
+        guard let window = boneWindow(), window.end > now else { return nil }
+        return SquadronFairness.allows(threats(), benny: benny, now: now, gap: stage.gap,
+                                       lanes: lanes.count, catching: window) ? window : nil
+    }
+
+    /// Where the next bone goes with this attack, and how much later the
+    /// attack is thrown for it: of the lanes and shifts that leave the bone
+    /// catchable without a hit and clear of every acorn in its lane by
+    /// `Bones.closest`, the one that suits the bone's style best. None if the
+    /// style wants another kind of attack, until it has waited
+    /// `Bones.patience` attacks for one.
+    private func placeBone(_ style: Dials.Bones.Style, with option: Option, benny: Int)
+        -> (lane: Int, shift: TimeInterval, planned: [Throw], clearance: TimeInterval)? {
+        let relaxed = boneTries >= Dials.Bones.patience
+        let volley = option.name.hasPrefix("three at once") || option.name.hasPrefix("two slow")
+        if !relaxed {
+            if style == .beforeVolley && !volley { return nil }
+            if style == .ahead && option.shots.count != 1 { return nil }
+        }
+        let placing: Dials.Bones.Style? = relaxed ? nil : style
+        let shotLanes = Set(option.shots.map(\.lane))
+        let shifts: [TimeInterval] = style == .free ? [0] : Dials.Bones.shifts
+        var best: (score: Double, lane: Int, shift: TimeInterval, planned: [Throw], clearance: TimeInterval)?
+        for shift in shifts {
+            let planned = throwsFor(option, shift: shift)
+            guard squirrelsAreFree(for: planned) else { continue }
+            let everything = threats() + dangers(of: planned)
+            for lane in lanes.indices {
+                let window = boneWindow(lane: lane, launch: now)
+                let inLane = everything.filter { $0.lane == lane }
+                let clearance = inLane.map { Self.distance(window, $0) }.min() ?? .infinity
+                guard clearance >= Dials.Bones.closest else { continue }
+                guard SquadronFairness.allows(everything, benny: benny, now: now, gap: stage.gap,
+                                              lanes: lanes.count, catching: window) else { continue }
+                let clear = min(clearance, 3)
+                var score: Double
+                switch placing {
+                case .free?:
+                    score = -clear + (lane == benny ? 0.5 : 0)
+                case .ahead?:
+                    let behind = inLane.filter { $0.start >= window.end }.map { $0.start - window.end }.min()
+                    score = (behind.map { abs($0 - Dials.Bones.aim(.ahead)) } ?? 9)
+                        + (shotLanes.contains(lane) ? 0 : 10)
+                case .twoOver?:
+                    score = abs(clear - Dials.Bones.aim(.twoOver)) + (abs(lane - benny) == 2 ? 0 : 1)
+                case .beside?:
+                    score = abs(clear - Dials.Bones.aim(.beside)) + (shotLanes.contains(lane) ? 0 : 1)
+                case .beforeVolley?:
+                    score = abs(clear - Dials.Bones.aim(.beforeVolley))
+                case nil:
+                    score = abs(clear - Dials.Bones.aim(.beside))
+                }
+                score += Double.random(in: 0..<0.01)
+                if best.map({ score < $0.score }) ?? true {
+                    best = (score, lane, shift, planned, clearance)
+                }
+            }
+        }
+        guard let best else { return nil }
+        return (best.lane, best.shift, best.planned, best.clearance)
+    }
+
+    /// How far apart in time a bone and an acorn pass him: nought if they
+    /// overlap.
+    private static func distance(_ window: BoneWindow, _ threat: Threat) -> TimeInterval {
+        if threat.start >= window.end { return threat.start - window.end }
+        if threat.end <= window.start { return window.start - threat.end }
+        return 0
+    }
+
+    /// When a bone coming in along `lane` from `launch` is over Benny: from
+    /// its catching disc reaching the front of his outline to clearing the
+    /// back, less a little at each end, so that being in its lane at any
+    /// moment of it is sure to catch it.
+    private func boneWindow(lane: Int, launch: TimeInterval) -> BoneWindow {
+        let toFront = Dials.Bones.enterX - (bennyFront + Dials.Bones.catchRadius)
+        let toBack = Dials.Bones.enterX - (bennyBack - Dials.Bones.catchRadius)
+        return BoneWindow(lane: lane, tell: launch,
+                          start: launch + TimeInterval(toFront / Dials.Bones.speed) + Self.boneSlack,
+                          end: launch + TimeInterval(toBack / Dials.Bones.speed) - Self.boneSlack)
+    }
+
+    private static let boneSlack: TimeInterval = 0.06
+
+    private func launchBone(in lane: Int, style: Dials.Bones.Style, clearance: TimeInterval) {
+        bonesLaunched += 1
+        let node = Self.makeBone()
+        node.position = CGPoint(x: Dials.Bones.enterX, y: lanes[lane])
+        // Under the acorns, which pass straight through it.
+        node.zPosition = 1
+        addChild(node)
+        bones.append(Bone(node: node, lane: lane, launch: now))
+        let window = boneWindow(lane: lane, launch: now)
+        let near = clearance.isFinite ? String(format: "%.2f s from an acorn", clearance) : "nothing near it"
+        note?("bone \(bonesLaunched) (\(style)), lane \(lane), over him in "
+              + String(format: "%.1f s", window.start - now) + ", \(near)")
+    }
+
+    /// A caught bone: the parachute sails up and away as the bone goes, and
+    /// the points rise off it.
+    private func pop(_ bone: Bone) {
+        let node = bone.node
+        node.run(.sequence([
+            .group([
+                .moveBy(x: 0, y: 46, duration: 0.45),
+                .scale(to: 1.25, duration: 0.45),
+                .fadeOut(withDuration: 0.45),
+            ]),
+            .removeFromParent(),
+        ]))
+        let label = SKLabelNode(fontNamed: "AvenirNextCondensed-Heavy")
+        label.text = "+\(Dials.Bones.worth)"
+        label.fontSize = 26
+        label.fontColor = GameScene.Palette.ink
+        label.verticalAlignmentMode = .center
+        label.position = CGPoint(x: node.position.x, y: node.position.y + 18)
+        label.zPosition = 4
+        addChild(label)
+        label.run(.sequence([
+            .group([
+                .moveBy(x: 0, y: 40, duration: 0.7),
+                .sequence([.wait(forDuration: 0.35), .fadeOut(withDuration: 0.35)]),
+            ]),
+            .removeFromParent(),
+        ]))
+    }
+
+    /// A bone under a parachute, in plain shapes until its art arrives: a red
+    /// canopy with a white panel, three strings, and the bone, swinging gently
+    /// from the canopy. The node's own point is the bone at rest, which is
+    /// what catching goes by.
+    private static func makeBone() -> SKNode {
+        let node = SKNode()
+        node.name = "bone"
+        let hang: CGFloat = 28
+
+        // Everything hangs from the canopy, so the swing turns about it.
+        let swing = SKNode()
+        swing.position = CGPoint(x: 0, y: hang)
+        node.addChild(swing)
+
+        let dome = CGMutablePath()
+        dome.move(to: CGPoint(x: -22, y: 0))
+        dome.addQuadCurve(to: CGPoint(x: 22, y: 0), control: CGPoint(x: 0, y: 34))
+        dome.addQuadCurve(to: CGPoint(x: -22, y: 0), control: CGPoint(x: 0, y: 7))
+        dome.closeSubpath()
+        let canopy = SKShapeNode(path: dome)
+        canopy.fillColor = SKColor(red: 0.88, green: 0.27, blue: 0.22, alpha: 1)
+        canopy.strokeColor = SKColor(red: 0.55, green: 0.12, blue: 0.10, alpha: 1)
+        canopy.lineWidth = 1.5
+        swing.addChild(canopy)
+
+        let stripe = CGMutablePath()
+        stripe.move(to: CGPoint(x: -7, y: 3.2))
+        stripe.addQuadCurve(to: CGPoint(x: 7, y: 3.2), control: CGPoint(x: 0, y: 30.8))
+        stripe.addQuadCurve(to: CGPoint(x: -7, y: 3.2), control: CGPoint(x: 0, y: 6))
+        stripe.closeSubpath()
+        let panel = SKShapeNode(path: stripe)
+        panel.fillColor = .white
+        panel.strokeColor = .clear
+        swing.addChild(panel)
+
+        let strings = CGMutablePath()
+        let tops = [CGPoint(x: -19, y: 1.5), CGPoint(x: 0, y: 3.5), CGPoint(x: 19, y: 1.5)]
+        let ends = [CGPoint(x: -8, y: 3 - hang), CGPoint(x: 0, y: 3 - hang), CGPoint(x: 8, y: 3 - hang)]
+        for (top, end) in zip(tops, ends) {
+            strings.move(to: top)
+            strings.addLine(to: end)
+        }
+        let lines = SKShapeNode(path: strings)
+        lines.strokeColor = SKColor(white: 0.25, alpha: 0.8)
+        lines.lineWidth = 1
+        swing.addChild(lines)
+
+        // The bone: a shaft and four knobs, drawn twice — a slightly larger
+        // set in the outline colour under the white one — so the parts read
+        // as one shape with one outline.
+        let bone = SKNode()
+        bone.position = CGPoint(x: 0, y: -hang)
+        let outline = SKColor(red: 0.62, green: 0.48, blue: 0.33, alpha: 1)
+        let fill = SKColor(red: 1.0, green: 0.97, blue: 0.91, alpha: 1)
+        for (grow, colour) in [(CGFloat(1.5), outline), (CGFloat(0), fill)] {
+            let shaft = SKShapeNode(rectOf: CGSize(width: 22 + 2 * grow, height: 7 + 2 * grow),
+                                    cornerRadius: 3.5 + grow)
+            shaft.fillColor = colour
+            shaft.strokeColor = .clear
+            bone.addChild(shaft)
+            for x: CGFloat in [-11, 11] {
+                for y: CGFloat in [-3.6, 3.6] {
+                    let knob = SKShapeNode(circleOfRadius: 5 + grow)
+                    knob.position = CGPoint(x: x, y: y)
+                    knob.fillColor = colour
+                    knob.strokeColor = .clear
+                    bone.addChild(knob)
+                }
+            }
+        }
+        swing.addChild(bone)
+
+        let tilt: CGFloat = 0.14
+        let there = SKAction.rotate(toAngle: tilt, duration: 0.7, shortestUnitArc: true)
+        there.timingMode = .easeInEaseOut
+        let back = SKAction.rotate(toAngle: -tilt, duration: 0.7, shortestUnitArc: true)
+        back.timingMode = .easeInEaseOut
+        swing.zRotation = -tilt
+        swing.run(.repeatForever(.sequence([there, back])))
+        return node
     }
 
     // MARK: - Squirrels and acorns
@@ -958,6 +1284,11 @@ private final class Squirrel {
 /// moment is the simplest way that happens; three at once at three speeds
 /// passes only when the speeds leave him a way through.
 ///
+/// Given a bone (`catching`), it asks for more: a way through that is in the
+/// bone's lane at some moment while the bone is over him. That is how a bone
+/// is placed — only where it can be caught without a hit — and how a plan
+/// made while one is on its way leaves it catchable.
+///
 /// Mirrors the model it was tuned with, in which a bot with a person's
 /// reaction time got through every stage of the run.
 enum SquadronFairness {
@@ -965,8 +1296,9 @@ enum SquadronFairness {
     private typealias Dials = GameScene.Squadron
 
     static func allows(_ threats: [SquirrelSquadron.Threat], benny: Int, now: TimeInterval,
-                       gap requested: TimeInterval, lanes: Int) -> Bool {
-        guard !threats.isEmpty, (0..<lanes).contains(benny) else { return true }
+                       gap requested: TimeInterval, lanes: Int,
+                       catching bone: SquirrelSquadron.BoneWindow? = nil) -> Bool {
+        guard (0..<lanes).contains(benny), !threats.isEmpty || bone != nil else { return true }
         let gap = max(requested, Dials.shortestGap)
         let margin = 0.02
         let step = 1.0 / 60
@@ -985,7 +1317,7 @@ enum SquadronFairness {
             busy.append(merged)
         }
 
-        let last = (threats.map(\.end).max() ?? now) + 0.1
+        let last = max(threats.map(\.end).max() ?? now, bone?.end ?? now) + 0.1
         let n = Int(((last - now) / step).rounded(.up)) + 1
         let k = Int((Dials.laneMove / step).rounded())
         let leave = Int((0.03 / step).rounded())
@@ -1038,25 +1370,39 @@ enum SquadronFairness {
             }
         }
 
+        // The steps the bone is over him, if there is one to catch.
+        var catchFrom = 1, catchTo = 0
+        if let bone {
+            catchFrom = max(0, Int(((bone.start - now) / step).rounded(.up)))
+            catchTo = Int(((bone.end - now) / step).rounded(.down))
+        }
+        func catches(_ lane: Int, _ i: Int) -> Bool {
+            lane == bone?.lane && i >= catchFrom && i <= catchTo
+        }
+
         if isBusy(benny, 0) { return false }
-        var reach = [[Bool]](repeating: [Bool](repeating: false, count: lanes), count: n + k + 1)
-        reach[0][benny] = true
+        // Where he could be, a step at a time, before ([0]) and after ([1])
+        // catching the bone. With no bone to catch he starts out after.
+        var reach = [[[Bool]]](repeating: [[Bool]](repeating: [false, false], count: lanes), count: n + k + 1)
+        reach[0][benny][bone == nil || catches(benny, 0) ? 1 : 0] = true
         for i in 0..<n {
-            for lane in 0..<lanes where reach[i][lane] {
-                if !isBusy(lane, i + 1) {
-                    reach[i + 1][lane] = true
-                }
-                if i < freeze { continue }
-                for to in [lane - 1, lane + 1] where (0..<lanes).contains(to) {
-                    let bothClear = !anyBusy(lane, from: i - half, through: i + half)
-                        && !anyBusy(to, from: i - half, through: i + half)
-                    if bothClear && !anyBusy(to, from: i + leave + 1, through: i + k) {
-                        reach[i + k][to] = true
+            for lane in 0..<lanes {
+                for got in 0..<2 where reach[i][lane][got] {
+                    if !isBusy(lane, i + 1) {
+                        reach[i + 1][lane][got == 1 || catches(lane, i + 1) ? 1 : 0] = true
+                    }
+                    if i < freeze { continue }
+                    for to in [lane - 1, lane + 1] where (0..<lanes).contains(to) {
+                        let bothClear = !anyBusy(lane, from: i - half, through: i + half)
+                            && !anyBusy(to, from: i - half, through: i + half)
+                        if bothClear && !anyBusy(to, from: i + leave + 1, through: i + k) {
+                            reach[i + k][to][got == 1 || catches(to, i + k) ? 1 : 0] = true
+                        }
                     }
                 }
             }
         }
-        return reach[(n - 1)...].contains { $0.contains(true) }
+        return reach[(n - 1)...].contains { row in row.contains { $0[1] } }
     }
 }
 
@@ -1071,11 +1417,16 @@ enum SquadronFairness {
 /// staying is safe a look ahead, or moves to a neighbour it can get through
 /// from, the one whose next acorn is furthest off. Lazy on purpose: the
 /// fairness check plans for a player who stays put until he has seen a throw.
+///
+/// Given a bone it has seen, it goes for it whenever there is a way to catch
+/// it and still get through, by the same reckoning: staying put while that
+/// way starts with staying, otherwise moving to the neighbour it starts with.
 enum SquadronBot {
 
     static func nextLane(from here: Int, threats known: [SquirrelSquadron.Threat], now: TimeInterval,
-                         lanes: Int, laneChange: TimeInterval) -> Int? {
-        guard !known.isEmpty, (0..<lanes).contains(here) else { return nil }
+                         lanes: Int, laneChange: TimeInterval,
+                         bone: SquirrelSquadron.BoneWindow? = nil) -> Int? {
+        guard (0..<lanes).contains(here), !known.isEmpty || bone != nil else { return nil }
         let step = 1.0 / 60
         let margin = 0.03
         // A move, plus the frame or two before the next one can start: the
@@ -1085,7 +1436,7 @@ enum SquadronBot {
         // whatever it lets through can still be dodged.
         let move = Int((laneChange / step).rounded(.up)) + 2
         let leave = 3, enter = 2, look = 4
-        let horizon = (known.map(\.end).max() ?? now) + 0.2
+        let horizon = max(known.map(\.end).max() ?? now, bone?.end ?? now) + 0.2
         let n = Int(((horizon - now) / step).rounded(.up)) + move + 2
 
         var busy = [[Bool]](repeating: [Bool](repeating: false, count: n), count: lanes)
@@ -1119,6 +1470,38 @@ enum SquadronBot {
                         safe[i][lane] = true
                         break
                     }
+                }
+            }
+        }
+
+        // want[i][lane]: in this lane at this step, he can still catch the
+        // bone and get through.
+        if let bone {
+            let from = max(0, Int(((bone.start - now) / step).rounded(.up)))
+            let to = min(n - 1, Int(((bone.end - now) / step).rounded(.down)))
+            var want = [[Bool]](repeating: [Bool](repeating: false, count: lanes), count: n)
+            for i in stride(from: n - 1, through: 0, by: -1) {
+                for lane in 0..<lanes where !busy[lane][i] {
+                    if lane == bone.lane && i >= from && i <= to && safe[i][lane] {
+                        want[i][lane] = true
+                        continue
+                    }
+                    if i + 1 < n && want[i + 1][lane] {
+                        want[i][lane] = true
+                        continue
+                    }
+                    for next in [lane - 1, lane + 1] where (0..<lanes).contains(next) && i + move < n {
+                        if clear(lane, i, i + leave), clear(next, i + enter, i + move), want[i + move][next] {
+                            want[i][lane] = true
+                            break
+                        }
+                    }
+                }
+            }
+            if want[0][here] {
+                if look < n, clear(here, 0, look), want[look][here] { return nil }
+                for next in [here - 1, here + 1] where (0..<lanes).contains(next) && move < n {
+                    if clear(here, 0, leave), clear(next, enter, move), want[move][next] { return next }
                 }
             }
         }

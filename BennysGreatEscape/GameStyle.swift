@@ -135,3 +135,21 @@ struct PressTint: ButtonStyle {
     }
 }
 
+/// A dog bone, for the bonus bones: a shaft with two knobs at each end, filled
+/// with whatever foreground style it is given.
+struct BoneGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let knob = rect.height * 0.3
+        let shaft = rect.height * 0.38
+        path.addRoundedRect(in: CGRect(x: rect.minX + knob, y: rect.midY - shaft / 2,
+                                       width: rect.width - 2 * knob, height: shaft),
+                            cornerSize: CGSize(width: shaft / 2, height: shaft / 2))
+        for x in [rect.minX + knob, rect.maxX - knob] {
+            for y in [rect.midY - knob * 0.72, rect.midY + knob * 0.72] {
+                path.addEllipse(in: CGRect(x: x - knob, y: y - knob, width: 2 * knob, height: 2 * knob))
+            }
+        }
+        return path
+    }
+}

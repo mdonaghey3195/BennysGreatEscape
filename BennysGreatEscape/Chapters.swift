@@ -76,6 +76,11 @@ enum ChapterProgress {
     static let chaseBestKey = "chapterBest1"
     static let skyBestKey = "chapterBest2"
 
+    /// The most bonus bones banked in one finished run of chapter 2. Bones
+    /// only count at the end of the phase, so a run that doesn't finish has
+    /// none to give.
+    static let skyBonesKey = "chapterBones2"
+
     static func bestKey(_ chapter: Chapter) -> String {
         switch chapter {
         case .chase: chaseBestKey
@@ -100,6 +105,12 @@ enum ChapterProgress {
         let points = min(max(points, 0), chapter.length)
         guard points > best(chapter) else { return }
         UserDefaults.standard.set(points, forKey: bestKey(chapter))
+    }
+
+    /// A finished chapter 2 run has banked `bones`. Kept if it is a new best.
+    static func recordBones(_ bones: Int) {
+        guard bones > UserDefaults.standard.integer(forKey: skyBonesKey) else { return }
+        UserDefaults.standard.set(bones, forKey: skyBonesKey)
     }
 
     /// A chapter run played with a debug shortcut that changes what its points
@@ -131,7 +142,7 @@ enum ChapterProgress {
     /// `-ResetChapters`: back to a player who has reached nothing, for trying
     /// the locked card. Read at launch by `GameView`.
     static func reset() {
-        for key in [reachedKey, chaseBestKey, skyBestKey] {
+        for key in [reachedKey, chaseBestKey, skyBestKey, skyBonesKey] {
             UserDefaults.standard.removeObject(forKey: key)
         }
     }
