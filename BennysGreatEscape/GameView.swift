@@ -26,6 +26,9 @@ struct GameView: View {
     /// The bonus bones' line under the score in phase two: at stake, banked
     /// into the score at the end of the phase, or lost to an acorn.
     @State private var bonus: GameScene.Bonus = .none
+    /// A lost bonus turns red first and only then drops away, so the loss
+    /// reads before it goes.
+    @State private var bonusDropping = false
 
     /// Built once and held. Creating the scene inside `body` — even indirectly,
     /// via a `GeometryReader` — hands `SpriteView` a brand new scene on every
@@ -178,7 +181,9 @@ struct GameView: View {
                 switch change {
                 case .none:
                     bonus = .none
+                    bonusDropping = false
                 case .atStake:
+                    bonusDropping = false
                     withAnimation(.snappy) { bonus = change }
                 case .banked:
                     // It brightens as the score takes it, then goes.
@@ -189,8 +194,14 @@ struct GameView: View {
                         }
                     }
                 case .lost:
-                    // It reddens and drops away.
-                    withAnimation(.easeIn(duration: 0.8)) { bonus = change }
+                    // It goes red and swells a touch, long enough to be seen,
+                    // then drops away. Fading as it reddened, it only ever
+                    // showed as a grey smudge sliding over "Best".
+                    withAnimation(.easeOut(duration: 0.15)) { bonus = change }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
+                        guard bonus == change else { return }
+                        withAnimation(.easeIn(duration: 0.45)) { bonusDropping = true }
+                    }
                 }
             }
             scene.onChapterReached = { reached in
@@ -362,10 +373,10 @@ struct GameView: View {
             }
             .font(.system(size: 17, weight: .heavy, design: .rounded))
             .foregroundStyle(bonusColour)
-            .scaleEffect(bonus == .banked(points) ? 1.15 : 1, anchor: .trailing)
-            .offset(y: bonusLost ? 26 : 0)
-            .rotationEffect(.degrees(bonusLost ? 12 : 0), anchor: .trailing)
-            .opacity(bonusLost ? 0 : 1)
+            .scaleEffect(bonus == .banked(points) ? 1.15 : bonusLost ? 1.1 : 1, anchor: .trailing)
+            .offset(y: bonusDropping ? 16 : 0)
+            .rotationEffect(.degrees(bonusDropping ? 12 : 0), anchor: .trailing)
+            .opacity(bonusDropping ? 0 : 1)
             .transition(.opacity)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(bonusDescription(points))
