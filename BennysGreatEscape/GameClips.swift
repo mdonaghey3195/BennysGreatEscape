@@ -809,7 +809,8 @@ extension GameScene {
                 case free
                 /// In a single acorn's lane, just ahead of it: in, then out.
                 case ahead
-                /// Two lanes from him, where he is at an edge.
+                /// Two lanes from him: it waits for him to be in the top or
+                /// bottom lane, and comes down the other one.
                 case twoOver
                 /// In a lane the attack is thrown down, beside the way through.
                 case beside
@@ -845,10 +846,11 @@ extension GameScene {
             static let shifts: [TimeInterval] = [0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9]
 
             /// Never closer than this to an acorn in its lane, before or
-            /// after it, and how close each style aims for. Tuned on the
-            /// model (Dec 2026): a bot with a person's reaction caught all
-            /// eight in each of twenty runs without a hit, and one that
-            /// ignored them caught two or three by chance.
+            /// after it, and how close each style aims for. Two lanes over
+            /// takes its aim as a minimum: it needs nothing in its lane to be
+            /// hard. Tuned on the model (Dec 2026): a bot with a person's
+            /// reaction caught all eight in each of twenty runs without a
+            /// hit, and one that ignored them caught two or three by chance.
             static let closest: TimeInterval = 0.2
             static func aim(_ style: Style) -> TimeInterval {
                 switch style {

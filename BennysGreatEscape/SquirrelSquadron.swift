@@ -710,6 +710,9 @@ final class SquirrelSquadron: SKNode {
         if !relaxed {
             if style == .beforeVolley && !volley { return nil }
             if style == .ahead && option.shots.count != 1 { return nil }
+            // Two lanes over is only there from the top or bottom lane, so
+            // it waits for him to be in one.
+            if style == .twoOver && !lanes.indices.contains(where: { abs($0 - benny) == 2 }) { return nil }
         }
         let placing: Dials.Bones.Style? = relaxed ? nil : style
         let shotLanes = Set(option.shots.map(\.lane))
@@ -720,6 +723,7 @@ final class SquirrelSquadron: SKNode {
             guard squirrelsAreFree(for: planned) else { continue }
             let everything = threats() + dangers(of: planned)
             for lane in lanes.indices {
+                if placing == .twoOver && abs(lane - benny) != 2 { continue }
                 let window = boneWindow(lane: lane, launch: now)
                 let inLane = everything.filter { $0.lane == lane }
                 let clearance = inLane.map { Self.distance(window, $0) }.min() ?? .infinity
@@ -736,7 +740,14 @@ final class SquirrelSquadron: SKNode {
                     score = (behind.map { abs($0 - Dials.Bones.aim(.ahead)) } ?? 9)
                         + (shotLanes.contains(lane) ? 0 : 10)
                 case .twoOver?:
-                    score = abs(clear - Dials.Bones.aim(.twoOver)) + (abs(lane - benny) == 2 ? 0 : 1)
+                    // The two swipes are what makes it hard, so it goes in the
+                    // far lane however empty that is: thrown as soon as it can
+                    // be, and a third of a second clear of any acorn there.
+                    // Scored against the aim like the others, it landed in his
+                    // own lane nearly two times in three, where an acorn was
+                    // to be had at the right distance, and held the attack
+                    // back most of a second for it.
+                    score = max(Dials.Bones.aim(.twoOver) - clearance, 0) + shift * 0.1
                 case .beside?:
                     score = abs(clear - Dials.Bones.aim(.beside)) + (shotLanes.contains(lane) ? 0 : 1)
                 case .beforeVolley?:
