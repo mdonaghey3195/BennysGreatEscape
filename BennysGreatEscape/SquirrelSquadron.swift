@@ -916,7 +916,8 @@ final class SquirrelSquadron: SKNode {
     // MARK: - Squirrels and acorns
 
     private func addSquirrel(in lane: Int, arrivingAfter delay: TimeInterval) {
-        let squirrel = Squirrel(lane: lane, at: CGPoint(x: Dials.enterFromX, y: lanes[lane]))
+        let squirrel = Squirrel(lane: lane, crew: squirrels.count,
+                                at: CGPoint(x: Dials.enterFromX, y: lanes[lane]))
         squirrels.append(squirrel)
         addChild(squirrel.node)
         squirrel.glide(to: CGPoint(x: Dials.perchX, y: lanes[lane]), from: now + delay,
@@ -1007,7 +1008,8 @@ final class SquirrelSquadron: SKNode {
 
 // MARK: - A squirrel
 
-/// One squirrel in its craft, facing left at Benny.
+/// One squirrel in its craft, facing left at Benny: red, silver or gold, by
+/// the order it joins in (`GameScene.SquirrelArt.crews`).
 ///
 /// Two nodes, the way Benny is two. `node` is where it is, and the squadron
 /// moves it — in, and from lane to lane — on its own clock. `saucer`, inside
@@ -1026,6 +1028,7 @@ private final class Squirrel {
 
     let node = SKNode()
     private let saucer = SKNode()
+    private let frames: [SKTexture]
     private let craft: SKSpriteNode
     private let rim: SKShapeNode
 
@@ -1046,10 +1049,13 @@ private final class Squirrel {
     /// Where the last glide ends, so the next one starts from there.
     private var restingPoint: CGPoint
 
-    init(lane: Int, at point: CGPoint) {
+    init(lane: Int, crew: Int, at point: CGPoint) {
         self.lane = lane
         self.restingPoint = point
-        self.craft = Squirrel.makeCraft()
+        let crews = GameScene.SquirrelArt.crews
+        let frames = crews[crew % crews.count]
+        self.frames = frames
+        self.craft = Squirrel.makeCraft(frames)
         self.rim = Squirrel.makeRim()
         node.position = point
         rim.position = Squirrel.bandCentre(of: craft)
@@ -1116,7 +1122,6 @@ private final class Squirrel {
     /// mouth glowing hotter, while the craft tips up to aim with its band lit
     /// and shivers just before it fires.
     func windUp(over duration: TimeInterval, marked: Bool = false) {
-        let frames = GameScene.SquirrelArt.ready
         if frames.count > 1 {
             craft.run(.animate(with: frames, timePerFrame: duration / Double(frames.count)),
                       withKey: "ready")
@@ -1152,7 +1157,7 @@ private final class Squirrel {
     /// frame, the craft jolts back and levels, and the band goes out.
     func kick() {
         craft.removeAction(forKey: "ready")
-        if let rest = GameScene.SquirrelArt.ready.first { craft.texture = rest }
+        if let rest = frames.first { craft.texture = rest }
         saucer.run(.sequence([
             .group([
                 .rotate(toAngle: 0, duration: 0.12, shortestUnitArc: true),
@@ -1168,9 +1173,9 @@ private final class Squirrel {
 
     /// The craft, turned round to face left, with the cannon's mouth on
     /// `mouth`. The origin is the height the acorns leave at.
-    private static func makeCraft() -> SKSpriteNode {
+    private static func makeCraft(_ frames: [SKTexture]) -> SKSpriteNode {
         let art = GameScene.SquirrelArt.self
-        let craft = SKSpriteNode(texture: art.ready.first)
+        let craft = SKSpriteNode(texture: frames.first)
         let side = art.pixels * artScale
         craft.size = CGSize(width: side, height: side)
         craft.xScale = -1

@@ -142,8 +142,10 @@ extension GameScene {
                 return LaunchArt.slideFrames + LaunchArt.roofFrames + LaunchArt.flyFrames
                     + [LaunchArt.rocket, LaunchArt.houseShut].compactMap { $0 }
             case .flight:
-                return UfoArt.frames + AngerArt.frames + LaneArt.textures + SquirrelArt.ready
-                    + [SkyArt.sheet, AngerArt.serious].compactMap { $0 }
+                var all = UfoArt.frames + AngerArt.frames + LaneArt.textures
+                all += SquirrelArt.crews.flatMap { $0 }
+                all += [SkyArt.sheet, AngerArt.serious].compactMap { $0 }
+                return all
             }
         }
     }
@@ -723,13 +725,24 @@ extension GameScene {
     /// A squirrel at the controls of its craft, an acorn with a glass dome and a
     /// cannon, drawn facing right: the squadron turns it round to face Benny.
     ///
-    /// Twelve frames of the lead-up to a shot (`Ready.atlas`, Dec 2026): calm at
-    /// first, then the cannon's mouth starts to glow from the fourth, and by the
-    /// ninth he is hunched over the controls with it white-hot. The acorn is the
-    /// shot, so there is no frame for it; the wind-up plays them and the kick
-    /// puts him back to the first.
+    /// Twelve frames of the lead-up to a shot (Dec 2026): calm at first, then the
+    /// cannon's mouth starts to glow from the fourth, and by the ninth he is
+    /// hunched over the controls with it white-hot. The acorn is the shot, so
+    /// there is no frame for it; the wind-up plays them and the kick puts him
+    /// back to the first.
+    ///
+    /// Three squirrels, so three sets of the same frames, outline for outline:
+    /// `ready` is red-brown with a red scarf (`Ready.atlas`), `silver` grey in a
+    /// navy jacket and blue scarf, `gold` golden in a green jacket and scarf
+    /// (`Silver.atlas`, `Gold.atlas`).
     enum SquirrelArt {
         static let ready: [SKTexture] = numberedTextures("squirrel_ready")
+        static let silver: [SKTexture] = numberedTextures("squirrel_silver")
+        static let gold: [SKTexture] = numberedTextures("squirrel_gold")
+
+        /// One set a squirrel, in the order they join: the first one alone, the
+        /// second at 5 points, the third at 20.
+        static var crews: [[SKTexture]] { [ready, silver, gold] }
 
         /// Measured off the frames, in pixels from the top left of the 640-pixel
         /// square: the cannon's mouth, the middle of the gold band under the
