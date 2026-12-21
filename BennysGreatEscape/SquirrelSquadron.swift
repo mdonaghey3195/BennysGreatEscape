@@ -17,12 +17,13 @@
 //
 //  It is a conductor as much as a squadron. A beat at a time it decides who
 //  throws where, and it checks every plan is one a person could get through
-//  before it commits to it (`SquadronFairness`). The squirrels are drawn from
-//  their art (`GameScene.SquirrelArt`).
+//  before it commits to it (`SquadronFairness`). The squirrels, their acorns
+//  and the bones are drawn from their art (`GameScene.SquirrelArt`,
+//  `AcornArt`, `BoneArt`).
 //
 //  It brings in the bonus bones too, eight a run on parachutes, each with an
 //  attack and placed so that it can be caught without a hit but not by
-//  sitting still (`Squadron.Bones`). The bones are still plain shapes.
+//  sitting still (`Squadron.Bones`).
 //
 //  The scene steps it each frame (`step`), asks whether an acorn is touching
 //  Benny (`acorn(touching:)`) and whether he has caught a bone
@@ -831,77 +832,30 @@ final class SquirrelSquadron: SKNode {
         ]))
     }
 
-    /// A bone under a parachute, in plain shapes until its art arrives: a red
-    /// canopy with a white panel, three strings, and the bone, swinging gently
-    /// from the canopy. The node's own point is the bone at rest, which is
-    /// what catching goes by.
+    /// The bone's art is drawn this many points square: the bone 43 across,
+    /// and 55 from the top of the canopy to the bottom of the straps, the
+    /// stand-in's size.
+    private static let boneSide: CGFloat = 60
+
+    /// A bone strapped under a parachute (`GameScene.BoneArt`), swinging
+    /// gently from the canopy. The node's own point is the bone at rest,
+    /// which is what catching goes by.
     private static func makeBone() -> SKNode {
         let node = SKNode()
         node.name = "bone"
-        let hang: CGFloat = 28
+        let art = GameScene.BoneArt.self
+        let scale = boneSide / art.pixels
 
-        // Everything hangs from the canopy, so the swing turns about it.
+        // The picture hangs from the canopy's rim, so the swing turns about
+        // it: the bone sways below and the canopy rocks above.
         let swing = SKNode()
-        swing.position = CGPoint(x: 0, y: hang)
+        swing.position = CGPoint(x: 0, y: (art.bone.y - art.rim.y) * scale)
         node.addChild(swing)
 
-        let dome = CGMutablePath()
-        dome.move(to: CGPoint(x: -22, y: 0))
-        dome.addQuadCurve(to: CGPoint(x: 22, y: 0), control: CGPoint(x: 0, y: 34))
-        dome.addQuadCurve(to: CGPoint(x: -22, y: 0), control: CGPoint(x: 0, y: 7))
-        dome.closeSubpath()
-        let canopy = SKShapeNode(path: dome)
-        canopy.fillColor = SKColor(red: 0.88, green: 0.27, blue: 0.22, alpha: 1)
-        canopy.strokeColor = SKColor(red: 0.55, green: 0.12, blue: 0.10, alpha: 1)
-        canopy.lineWidth = 1.5
-        swing.addChild(canopy)
-
-        let stripe = CGMutablePath()
-        stripe.move(to: CGPoint(x: -7, y: 3.2))
-        stripe.addQuadCurve(to: CGPoint(x: 7, y: 3.2), control: CGPoint(x: 0, y: 30.8))
-        stripe.addQuadCurve(to: CGPoint(x: -7, y: 3.2), control: CGPoint(x: 0, y: 6))
-        stripe.closeSubpath()
-        let panel = SKShapeNode(path: stripe)
-        panel.fillColor = .white
-        panel.strokeColor = .clear
-        swing.addChild(panel)
-
-        let strings = CGMutablePath()
-        let tops = [CGPoint(x: -19, y: 1.5), CGPoint(x: 0, y: 3.5), CGPoint(x: 19, y: 1.5)]
-        let ends = [CGPoint(x: -8, y: 3 - hang), CGPoint(x: 0, y: 3 - hang), CGPoint(x: 8, y: 3 - hang)]
-        for (top, end) in zip(tops, ends) {
-            strings.move(to: top)
-            strings.addLine(to: end)
-        }
-        let lines = SKShapeNode(path: strings)
-        lines.strokeColor = SKColor(white: 0.25, alpha: 0.8)
-        lines.lineWidth = 1
-        swing.addChild(lines)
-
-        // The bone: a shaft and four knobs, drawn twice — a slightly larger
-        // set in the outline colour under the white one — so the parts read
-        // as one shape with one outline.
-        let bone = SKNode()
-        bone.position = CGPoint(x: 0, y: -hang)
-        let outline = SKColor(red: 0.62, green: 0.48, blue: 0.33, alpha: 1)
-        let fill = SKColor(red: 1.0, green: 0.97, blue: 0.91, alpha: 1)
-        for (grow, colour) in [(CGFloat(1.5), outline), (CGFloat(0), fill)] {
-            let shaft = SKShapeNode(rectOf: CGSize(width: 22 + 2 * grow, height: 7 + 2 * grow),
-                                    cornerRadius: 3.5 + grow)
-            shaft.fillColor = colour
-            shaft.strokeColor = .clear
-            bone.addChild(shaft)
-            for x: CGFloat in [-11, 11] {
-                for y: CGFloat in [-3.6, 3.6] {
-                    let knob = SKShapeNode(circleOfRadius: 5 + grow)
-                    knob.position = CGPoint(x: x, y: y)
-                    knob.fillColor = colour
-                    knob.strokeColor = .clear
-                    bone.addChild(knob)
-                }
-            }
-        }
-        swing.addChild(bone)
+        let picture = SKSpriteNode(texture: art.texture)
+        picture.size = CGSize(width: boneSide, height: boneSide)
+        picture.anchorPoint = CGPoint(x: art.rim.x / art.pixels, y: 1 - art.rim.y / art.pixels)
+        swing.addChild(picture)
 
         let tilt: CGFloat = 0.14
         let there = SKAction.rotate(toAngle: tilt, duration: 0.7, shortestUnitArc: true)
@@ -963,9 +917,14 @@ final class SquirrelSquadron: SKNode {
         ]))
     }
 
-    /// An acorn: a nut, a cap and a stem, turning over as it flies. The
-    /// marked one of three at once, whose lane opens first, trails a streak,
-    /// which doesn't turn.
+    /// The acorn's art is drawn this many points square, which makes the
+    /// acorn itself 22 long and 17 deep: the stand-in's size, on its side.
+    /// Its reach from the middle is `Dials.acornRadius`.
+    private static let acornSide: CGFloat = 24
+
+    /// An acorn, turning over as it flies (`GameScene.AcornArt`). The marked
+    /// one of three at once, whose lane opens first, trails a streak, which
+    /// doesn't turn.
     private static func makeAcorn(marked: Bool) -> SKNode {
         let acorn = SKNode()
         acorn.name = "acorn"
@@ -981,27 +940,15 @@ final class SquirrelSquadron: SKNode {
                 acorn.addChild(streak)
             }
         }
-        let nutAndCap = SKNode()
-        let outline = SKColor(red: 0.33, green: 0.19, blue: 0.08, alpha: 1)
-        let nut = SKShapeNode(ellipseOf: CGSize(width: 14, height: 15))
-        nut.fillColor = SKColor(red: 0.66, green: 0.42, blue: 0.20, alpha: 1)
-        nut.strokeColor = outline
-        nut.lineWidth = 1.5
-        nut.position = CGPoint(x: 0, y: -2.5)
-        nutAndCap.addChild(nut)
-        let cap = SKShapeNode(ellipseOf: CGSize(width: 17, height: 9))
-        cap.fillColor = SKColor(red: 0.43, green: 0.28, blue: 0.13, alpha: 1)
-        cap.strokeColor = outline
-        cap.lineWidth = 1.5
-        cap.position = CGPoint(x: 0, y: 4)
-        nutAndCap.addChild(cap)
-        let stem = SKShapeNode(rectOf: CGSize(width: 3, height: 4), cornerRadius: 1)
-        stem.fillColor = outline
-        stem.strokeColor = .clear
-        stem.position = CGPoint(x: 0, y: 10)
-        nutAndCap.addChild(stem)
-        nutAndCap.run(.repeatForever(.rotate(byAngle: 2 * .pi, duration: 1 / Double(Dials.acornSpin))))
-        acorn.addChild(nutAndCap)
+        let art = GameScene.AcornArt.self
+        // The hit stays on the drawn acorn, and the drawn acorn inside the
+        // radius it is cleared by, whichever size is changed.
+        assert(art.core * acornSide / art.pixels >= Dials.acornHitRadius)
+        assert(art.reach * acornSide / art.pixels <= Dials.acornRadius + 0.5)
+        let nut = SKSpriteNode(texture: art.texture)
+        nut.size = CGSize(width: acornSide, height: acornSide)
+        nut.run(.repeatForever(.rotate(byAngle: 2 * .pi, duration: 1 / Double(Dials.acornSpin))))
+        acorn.addChild(nut)
         return acorn
     }
 }

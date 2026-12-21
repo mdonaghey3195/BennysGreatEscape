@@ -587,8 +587,7 @@ extension GameScene {
     /// `lab.args` (see `HitboxLab.arguments`), turns it on in a Debug build, and a
     /// Release build never reads either.
     ///
-    /// The numbers below are the planning board's dials. The squirrels are
-    /// drawn with plain shapes until their art arrives.
+    /// The numbers below are the planning board's dials.
     enum Squadron {
         static var enabled: Bool {
             #if DEBUG
@@ -786,7 +785,12 @@ extension GameScene {
         /// one that only grazes him doesn't end the run (the board's
         /// "forgiving hitboxes"); Benny's own outline already leaves out the
         /// flame, his tail and the fin tips (`HitShapes.flier`).
-        static let acornRadius: CGFloat = 9
+        ///
+        /// As drawn is the art's reach from its middle at 24 points square
+        /// (`AcornArt`), the tip of the nut or the cap's stem. The art covers
+        /// a disc of about 7.7 however it is turned, so the hit is always on
+        /// the drawn acorn.
+        static let acornRadius: CGFloat = 11
         static let acornHitRadius: CGFloat = 7
 
         /// How fast an acorn turns over in flight, in turns a second.

@@ -144,7 +144,8 @@ extension GameScene {
             case .flight:
                 var all = UfoArt.frames + AngerArt.frames + LaneArt.textures
                 all += SquirrelArt.crews.flatMap { $0 }
-                all += [SkyArt.sheet, AngerArt.serious].compactMap { $0 }
+                all += [SkyArt.sheet, AngerArt.serious, AcornArt.texture, BoneArt.texture]
+                    .compactMap { $0 }
                 return all
             }
         }
@@ -751,6 +752,43 @@ extension GameScene {
         static let mouth = CGPoint(x: 575, y: 366)
         static let band = CGPoint(x: 280, y: 393)
         static let bandWidth: CGFloat = 480
+    }
+
+    /// The acorn the squirrels fire (`Acorn.png`, Dec 2026): cap on the left,
+    /// point on the right. It turns over as it flies, so which way it faces
+    /// doesn't matter.
+    ///
+    /// Filed at 96 pixels square, scaled down from Matt's 640
+    /// (`Art/acorn_source.png`). It is drawn 24 points square, about 86
+    /// pixels on a Pro Max, and a texture shrunk much more than that on screen
+    /// glitters at its edges as it turns. Cut it again from the source if it
+    /// is ever drawn much bigger.
+    enum AcornArt {
+        static let texture: SKTexture? = UIImage(named: "acorn").map(SKTexture.init(image:))
+
+        /// Measured off the 640-pixel square: how far the acorn reaches from
+        /// the middle of the square at the most, and at the least, whichever
+        /// way it is turned.
+        static let pixels: CGFloat = 640
+        static let reach: CGFloat = 293
+        static let core: CGFloat = 205
+    }
+
+    /// A bone strapped under a red and white parachute (`ParachuteBone.png`,
+    /// Dec 2026): the bonus the squadron brings in.
+    ///
+    /// Filed at 256 pixels square from Matt's 640
+    /// (`Art/bone_parachute_source.png`), for the same reason as the acorn:
+    /// it is drawn 60 points square, about 215 pixels on a Pro Max.
+    enum BoneArt {
+        static let texture: SKTexture? = UIImage(named: "bone_parachute").map(SKTexture.init(image:))
+
+        /// Measured off the 640-pixel square, from its top left: the middle of
+        /// the bone, and the middle of the canopy's rim, which the cords hang
+        /// from.
+        static let pixels: CGFloat = 640
+        static let bone = CGPoint(x: 320, y: 512)
+        static let rim = CGPoint(x: 320, y: 293)
     }
 
 
