@@ -2,7 +2,7 @@
 //  SquirrelSquadron.swift
 //  Benny's Great Escape
 //
-//  Phase two's attackers: squirrels in cannon saucers, firing acorns along the
+//  Phase two's attackers: squirrels in acorn craft, firing acorns along the
 //  lanes at Benny for a hundred points. One squirrel chases him to start, a
 //  second joins at 5 points and a third at 20; from 35 two fire at once, from
 //  60 all three, at three speeds, and from 80 two slow and one medium too,
@@ -17,12 +17,12 @@
 //
 //  It is a conductor as much as a squadron. A beat at a time it decides who
 //  throws where, and it checks every plan is one a person could get through
-//  before it commits to it (`SquadronFairness`). The squirrels are drawn with
-//  plain shapes until their art arrives.
+//  before it commits to it (`SquadronFairness`). The squirrels are drawn from
+//  their art (`GameScene.SquirrelArt`).
 //
 //  It brings in the bonus bones too, eight a run on parachutes, each with an
 //  attack and placed so that it can be caught without a hit but not by
-//  sitting still (`Squadron.Bones`). The bones are plain shapes for now too.
+//  sitting still (`Squadron.Bones`). The bones are still plain shapes.
 //
 //  The scene steps it each frame (`step`), asks whether an acorn is touching
 //  Benny (`acorn(touching:)`) and whether he has caught a bone
@@ -124,9 +124,10 @@ final class SquirrelSquadron: SKNode {
     /// Bones brought in, for the notes.
     private var bonesLaunched = 0
 
-    /// Where every acorn leaves from: the muzzle of a cannon at rest on a
-    /// squirrel on its perch. The cannon's aim and kick are only drawing.
-    private static let muzzleX = Dials.perchX + Squirrel.cannonRest.x + Squirrel.muzzle.x
+    /// Where every acorn leaves from: the mouth of a squirrel's cannon on its
+    /// perch. The art is placed to put its mouth here; its aim and kick are
+    /// only drawing.
+    private static let muzzleX = Dials.perchX + Squirrel.mouth.x
 
     /// A throw decided on: who, along which lane, when the wind-up starts and
     /// when the acorn leaves, and how fast it goes.
@@ -915,8 +916,7 @@ final class SquirrelSquadron: SKNode {
     // MARK: - Squirrels and acorns
 
     private func addSquirrel(in lane: Int, arrivingAfter delay: TimeInterval) {
-        let squirrel = Squirrel(lane: lane, coat: squirrels.count % Squirrel.coats.count,
-                                at: CGPoint(x: Dials.enterFromX, y: lanes[lane]))
+        let squirrel = Squirrel(lane: lane, at: CGPoint(x: Dials.enterFromX, y: lanes[lane]))
         squirrels.append(squirrel)
         addChild(squirrel.node)
         squirrel.glide(to: CGPoint(x: Dials.perchX, y: lanes[lane]), from: now + delay,
@@ -1007,7 +1007,7 @@ final class SquirrelSquadron: SKNode {
 
 // MARK: - A squirrel
 
-/// One squirrel in its saucer, facing left at Benny, in plain shapes.
+/// One squirrel in its craft, facing left at Benny.
 ///
 /// Two nodes, the way Benny is two. `node` is where it is, and the squadron
 /// moves it — in, and from lane to lane — on its own clock. `saucer`, inside
@@ -1015,32 +1015,18 @@ final class SquirrelSquadron: SKNode {
 /// none of that can argue with a hop.
 private final class Squirrel {
 
-    static let cannonRest = CGPoint(x: -12, y: 0)
-    static let muzzle = CGPoint(x: -24, y: 0)
-    private static let hullSize = CGSize(width: 66, height: 18)
-    private static let hullCentre = CGPoint(x: 4, y: -7)
+    /// Where the cannon's mouth is drawn, from the height the acorns leave at.
+    /// Every acorn starts here, so the art is placed to put its mouth on it.
+    static let mouth = CGPoint(x: -36, y: 0)
 
-    /// Fur, so the three can be told apart: brown, red and grey.
-    struct Coat {
-        let fur: SKColor
-        let light: SKColor
-        let dark: SKColor
-    }
-    static let coats = [
-        Coat(fur: SKColor(red: 0.56, green: 0.35, blue: 0.18, alpha: 1),
-             light: SKColor(red: 0.72, green: 0.47, blue: 0.26, alpha: 1),
-             dark: SKColor(red: 0.33, green: 0.19, blue: 0.08, alpha: 1)),
-        Coat(fur: SKColor(red: 0.74, green: 0.33, blue: 0.14, alpha: 1),
-             light: SKColor(red: 0.88, green: 0.50, blue: 0.25, alpha: 1),
-             dark: SKColor(red: 0.42, green: 0.16, blue: 0.06, alpha: 1)),
-        Coat(fur: SKColor(red: 0.52, green: 0.52, blue: 0.55, alpha: 1),
-             light: SKColor(red: 0.70, green: 0.70, blue: 0.73, alpha: 1),
-             dark: SKColor(red: 0.27, green: 0.27, blue: 0.30, alpha: 1)),
-    ]
+    /// The frames' 640 pixels drawn 96 points square: the craft about as tall
+    /// as Benny's rocket is long, with a clear gap between lanes, and its tip
+    /// still on screen in the bottom lane.
+    private static let artScale: CGFloat = 0.15
 
     let node = SKNode()
     private let saucer = SKNode()
-    private let cannon = SKNode()
+    private let craft: SKSpriteNode
     private let rim: SKShapeNode
 
     /// The lane it is in, or heading for: the squadron plans by this.
@@ -1060,12 +1046,17 @@ private final class Squirrel {
     /// Where the last glide ends, so the next one starts from there.
     private var restingPoint: CGPoint
 
-    init(lane: Int, coat index: Int, at point: CGPoint) {
+    init(lane: Int, at point: CGPoint) {
         self.lane = lane
         self.restingPoint = point
+        self.craft = Squirrel.makeCraft()
         self.rim = Squirrel.makeRim()
         node.position = point
-        build(Squirrel.coats[index])
+        rim.position = Squirrel.bandCentre(of: craft)
+        rim.zPosition = 1
+        saucer.addChild(craft)
+        saucer.addChild(rim)
+        node.addChild(saucer)
 
         let hover = SKAction.sequence([
             .moveBy(x: 0, y: 3, duration: 0.5),
@@ -1113,19 +1104,23 @@ private final class Squirrel {
 
     // MARK: Throwing
 
-    /// The hull's edge, lit for the tell: orange, and for the marked one of
-    /// three at once, whose lane opens first, a thicker, brighter yellow with
-    /// more glow, so it can be picked out before it fires. A paler white-hot
-    /// was too close to the sky to read at a glance (simulator, Dec 2026).
+    /// The gold band under the dome, lit for the tell: orange, and for the
+    /// marked one of three at once, whose lane opens first, a thicker, brighter
+    /// yellow with more glow, so it can be picked out before it fires. A paler
+    /// white-hot was too close to the sky to read at a glance (simulator, Dec
+    /// 2026).
     private static let rimColour = SKColor(red: 1, green: 0.55, blue: 0.1, alpha: 1)
     private static let markedRimColour = SKColor(red: 1, green: 0.93, blue: 0.3, alpha: 1)
 
-    /// The tell. The cannon draws back, the saucer tips up to aim with its rim
-    /// lit, and it shivers just before it fires.
+    /// The tell. The squirrel winds up through the twelve frames, the cannon's
+    /// mouth glowing hotter, while the craft tips up to aim with its band lit
+    /// and shivers just before it fires.
     func windUp(over duration: TimeInterval, marked: Bool = false) {
-        let draw = SKAction.moveTo(x: Self.cannonRest.x + 6, duration: duration * 0.8)
-        draw.timingMode = .easeIn
-        cannon.run(draw, withKey: "aim")
+        let frames = GameScene.SquirrelArt.ready
+        if frames.count > 1 {
+            craft.run(.animate(with: frames, timePerFrame: duration / Double(frames.count)),
+                      withKey: "ready")
+        }
 
         let tip = SKAction.rotate(toAngle: 0.12, duration: duration * 0.5, shortestUnitArc: true)
         tip.timingMode = .easeOut
@@ -1153,10 +1148,11 @@ private final class Squirrel {
         ]))
     }
 
-    /// The kick as the acorn leaves: the cannon slams home, the saucer jolts
-    /// back and levels, and the rim goes out.
+    /// The kick as the acorn leaves: the glow goes with it, back to the first
+    /// frame, the craft jolts back and levels, and the band goes out.
     func kick() {
-        cannon.run(.moveTo(x: Self.cannonRest.x, duration: 0.05), withKey: "aim")
+        craft.removeAction(forKey: "ready")
+        if let rest = GameScene.SquirrelArt.ready.first { craft.texture = rest }
         saucer.run(.sequence([
             .group([
                 .rotate(toAngle: 0, duration: 0.12, shortestUnitArc: true),
@@ -1168,107 +1164,32 @@ private final class Squirrel {
         rim.run(.fadeOut(withDuration: 0.15))
     }
 
-    // MARK: Drawing (placeholder)
+    // MARK: Drawing
 
-    /// Tail, body and head behind the saucer's hull, the cannon in front. The
-    /// origin is the height the acorns leave at.
-    private func build(_ coat: Coat) {
-        let tail = SKShapeNode(ellipseOf: CGSize(width: 16, height: 32))
-        tail.fillColor = coat.light
-        tail.strokeColor = coat.dark
-        tail.lineWidth = 2
-        tail.position = CGPoint(x: 24, y: 18)
-        tail.zRotation = -0.3
-        tail.zPosition = 0
-        saucer.addChild(tail)
-
-        let body = SKShapeNode(ellipseOf: CGSize(width: 20, height: 24))
-        body.fillColor = coat.fur
-        body.strokeColor = coat.dark
-        body.lineWidth = 2
-        body.position = CGPoint(x: 8, y: 10)
-        body.zPosition = 1
-        saucer.addChild(body)
-
-        let ear = SKShapeNode(path: { () -> CGPath in
-            let path = CGMutablePath()
-            path.move(to: CGPoint(x: -4, y: 0))
-            path.addLine(to: CGPoint(x: 1, y: 11))
-            path.addLine(to: CGPoint(x: 5, y: 0))
-            path.closeSubpath()
-            return path
-        }())
-        ear.fillColor = coat.fur
-        ear.strokeColor = coat.dark
-        ear.lineWidth = 2
-        ear.position = CGPoint(x: 3, y: 31)
-        ear.zPosition = 2
-        saucer.addChild(ear)
-
-        let head = SKShapeNode(circleOfRadius: 10)
-        head.fillColor = coat.fur
-        head.strokeColor = coat.dark
-        head.lineWidth = 2
-        head.position = CGPoint(x: 0, y: 26)
-        head.zPosition = 3
-        saucer.addChild(head)
-
-        let eye = SKShapeNode(circleOfRadius: 3)
-        eye.fillColor = .white
-        eye.strokeColor = .clear
-        eye.position = CGPoint(x: -4, y: 28)
-        eye.zPosition = 4
-        saucer.addChild(eye)
-
-        let pupil = SKShapeNode(circleOfRadius: 1.6)
-        pupil.fillColor = .black
-        pupil.strokeColor = .clear
-        pupil.position = CGPoint(x: -5, y: 28)
-        pupil.zPosition = 5
-        saucer.addChild(pupil)
-
-        let nose = SKShapeNode(circleOfRadius: 1.8)
-        nose.fillColor = coat.dark
-        nose.strokeColor = .clear
-        nose.position = CGPoint(x: -10, y: 24)
-        nose.zPosition = 4
-        saucer.addChild(nose)
-
-        let hull = SKShapeNode(ellipseOf: Self.hullSize)
-        hull.fillColor = SKColor(red: 0.73, green: 0.76, blue: 0.80, alpha: 1)
-        hull.strokeColor = SKColor(red: 0.36, green: 0.40, blue: 0.45, alpha: 1)
-        hull.lineWidth = 2
-        hull.position = Self.hullCentre
-        hull.zPosition = 6
-        saucer.addChild(hull)
-
-        rim.position = Self.hullCentre
-        rim.zPosition = 7
-        saucer.addChild(rim)
-
-        let gunmetal = SKColor(red: 0.24, green: 0.26, blue: 0.29, alpha: 1)
-        let barrel = SKShapeNode(rectOf: CGSize(width: 24, height: 9), cornerRadius: 3)
-        barrel.fillColor = gunmetal
-        barrel.strokeColor = .black
-        barrel.lineWidth = 1
-        barrel.position = CGPoint(x: -12, y: 0)
-        cannon.addChild(barrel)
-        let mouth = SKShapeNode(rectOf: CGSize(width: 4, height: 13), cornerRadius: 1.5)
-        mouth.fillColor = gunmetal
-        mouth.strokeColor = .black
-        mouth.lineWidth = 1
-        mouth.position = Self.muzzle
-        cannon.addChild(mouth)
-        cannon.position = Self.cannonRest
-        cannon.zPosition = 8
-        saucer.addChild(cannon)
-
-        node.addChild(saucer)
+    /// The craft, turned round to face left, with the cannon's mouth on
+    /// `mouth`. The origin is the height the acorns leave at.
+    private static func makeCraft() -> SKSpriteNode {
+        let art = GameScene.SquirrelArt.self
+        let craft = SKSpriteNode(texture: art.ready.first)
+        let side = art.pixels * artScale
+        craft.size = CGSize(width: side, height: side)
+        craft.xScale = -1
+        craft.position = CGPoint(x: mouth.x + (art.mouth.x - art.pixels / 2) * artScale,
+                                 y: mouth.y + (art.mouth.y - art.pixels / 2) * artScale)
+        return craft
     }
 
-    /// The hull's edge, lit for the tell. Out until then.
+    /// Where the band under the dome is, on the turned-round craft.
+    private static func bandCentre(of craft: SKSpriteNode) -> CGPoint {
+        let art = GameScene.SquirrelArt.self
+        return CGPoint(x: craft.position.x - (art.band.x - art.pixels / 2) * artScale,
+                       y: craft.position.y - (art.band.y - art.pixels / 2) * artScale)
+    }
+
+    /// The band, lit for the tell. Out until then.
     private static func makeRim() -> SKShapeNode {
-        let rim = SKShapeNode(ellipseOf: hullSize)
+        let size = CGSize(width: GameScene.SquirrelArt.bandWidth * artScale, height: 14)
+        let rim = SKShapeNode(ellipseOf: size)
         rim.fillColor = .clear
         rim.strokeColor = rimColour
         rim.lineWidth = 4

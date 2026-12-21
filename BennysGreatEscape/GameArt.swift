@@ -142,7 +142,7 @@ extension GameScene {
                 return LaunchArt.slideFrames + LaunchArt.roofFrames + LaunchArt.flyFrames
                     + [LaunchArt.rocket, LaunchArt.houseShut].compactMap { $0 }
             case .flight:
-                return UfoArt.frames + AngerArt.frames + LaneArt.textures
+                return UfoArt.frames + AngerArt.frames + LaneArt.textures + SquirrelArt.ready
                     + [SkyArt.sheet, AngerArt.serious].compactMap { $0 }
             }
         }
@@ -717,6 +717,27 @@ extension GameScene {
 
         /// Printed by the cutter.
         static let aspect: CGFloat = 1.3848
+    }
+
+
+    /// A squirrel at the controls of its craft, an acorn with a glass dome and a
+    /// cannon, drawn facing right: the squadron turns it round to face Benny.
+    ///
+    /// Twelve frames of the lead-up to a shot (`Ready.atlas`, Dec 2026): calm at
+    /// first, then the cannon's mouth starts to glow from the fourth, and by the
+    /// ninth he is hunched over the controls with it white-hot. The acorn is the
+    /// shot, so there is no frame for it; the wind-up plays them and the kick
+    /// puts him back to the first.
+    enum SquirrelArt {
+        static let ready: [SKTexture] = numberedTextures("squirrel_ready")
+
+        /// Measured off the frames, in pixels from the top left of the 640-pixel
+        /// square: the cannon's mouth, the middle of the gold band under the
+        /// dome, and the band's width.
+        static let pixels: CGFloat = 640
+        static let mouth = CGPoint(x: 575, y: 366)
+        static let band = CGPoint(x: 280, y: 393)
+        static let bandWidth: CGFloat = 480
     }
 
 
