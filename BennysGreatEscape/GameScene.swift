@@ -309,8 +309,12 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         case lost(Int)
     }
 
-    /// Every change to the bonus, in points, for the line under the score.
+    /// Every change to the bonus, in points, for the scoreboard.
     var onBonus: ((Bonus) -> Void)?
+
+    /// Fires as phase two's squadron starts, so the scoreboard can bring in the
+    /// bonus: nothing before it has bones to catch.
+    var onSquadronStarted: (() -> Void)?
 
     private var bonesCaught = 0
 
@@ -3555,6 +3559,7 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         addChild(squadron)
         self.squadron = squadron
         squadron.begin(after: Squadron.firstSquirrelAfter)
+        onSquadronStarted?()
     }
 
     /// A bone caught: the bonus goes up, Benny barks, and the phone gives a

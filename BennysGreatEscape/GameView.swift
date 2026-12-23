@@ -13,8 +13,8 @@ import SwiftUI
 struct GameView: View {
     @AppStorage("bestScore") private var bestScore = 0
 
-    /// Each chapter's own best, for the corner of the screen during a chapter
-    /// run — see `shownBest`.
+    /// Each chapter's own best, for the scoreboard during a chapter run — see
+    /// `shownBest`.
     @AppStorage(ChapterProgress.chaseBestKey) private var chaseBest = 0
     @AppStorage(ChapterProgress.skyBestKey) private var skyBest = 0
 
@@ -23,12 +23,20 @@ struct GameView: View {
     /// own copy, which is the one that decides how the run goes.
     @State private var chapter: Chapter?
 
-    /// The bonus bones' line under the score in phase two: at stake, banked
-    /// into the score at the end of the phase, or lost to an acorn.
+    /// The bonus bones on the scoreboard in phase two: at stake, banked into
+    /// the score at the end of the phase, or lost to an acorn.
     @State private var bonus: GameScene.Bonus = .none
     /// A lost bonus turns red first and only then drops away, so the loss
     /// reads before it goes.
     @State private var bonusDropping = false
+    /// A banked or lost bonus swells a touch as it changes colour, then a
+    /// banked one settles back, gold, for the rest of the run.
+    @State private var bonusPopping = false
+
+    /// Up in the sky with the squadron, where the scoreboard carries the
+    /// bonus: from the start in chapter 2, and from the moment the squadron
+    /// starts in the main game. The park's board has no bonus.
+    @State private var inTheSky = false
 
     /// Built once and held. Creating the scene inside `body` — even indirectly,
     /// via a `GeometryReader` — hands `SpriteView` a brand new scene on every
@@ -176,28 +184,45 @@ struct GameView: View {
                 }
                 Music.shared.duck()
             }
-            scene.onRetry = { Music.shared.unduck() }
+            scene.onRetry = {
+                Music.shared.unduck()
+                // Back to the park, and its board, unless this is chapter 2,
+                // which is all sky.
+                if chapter != .sky { inTheSky = false }
+            }
+            scene.onSquadronStarted = { inTheSky = true }
             scene.onBonus = { change in
                 switch change {
                 case .none:
                     bonus = .none
                     bonusDropping = false
+                    bonusPopping = false
                 case .atStake:
                     bonusDropping = false
+                    bonusPopping = false
                     withAnimation(.snappy) { bonus = change }
                 case .banked:
-                    // It brightens as the score takes it, then goes.
-                    withAnimation(.snappy) { bonus = change }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
+                    // It turns gold and swells as the score takes it, then
+                    // settles and stays, so the end of the run still shows
+                    // what the bones were worth. (The old corner's line went;
+                    // a board left reading 0 beside "+5" read as a mistake.)
+                    withAnimation(.snappy) {
+                        bonus = change
+                        bonusPopping = true
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
                         if bonus == change {
-                            withAnimation(.easeOut(duration: 0.4)) { bonus = .none }
+                            withAnimation(.easeOut(duration: 0.3)) { bonusPopping = false }
                         }
                     }
                 case .lost:
                     // It goes red and swells a touch, long enough to be seen,
                     // then drops away. Fading as it reddened, it only ever
-                    // showed as a grey smudge sliding over "Best".
-                    withAnimation(.easeOut(duration: 0.15)) { bonus = change }
+                    // showed as a smudge.
+                    withAnimation(.easeOut(duration: 0.15)) {
+                        bonus = change
+                        bonusPopping = true
+                    }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
                         guard bonus == change else { return }
                         withAnimation(.easeIn(duration: 0.45)) { bonusDropping = true }
@@ -283,6 +308,7 @@ struct GameView: View {
         }
         Probe.mark(chapter.map { "chapter \($0.number) tapped" } ?? "Play tapped")
         self.chapter = chapter
+        inTheSky = chapter == .sky
         scene.start(chapter: chapter)
         if chapter == .sky {
             beginPlaying()
@@ -321,98 +347,46 @@ struct GameView: View {
         Music.shared.stop()
         score = 0
         chapter = nil
+        inTheSky = false
         withAnimation(.easeOut(duration: 0.3)) { phase = .title }
     }
 
+    /// The row across the top: Matt's wooden back button in the top left, and
+    /// his scoreboard in the middle, the same height and from the same top.
+    /// The board without the bonus in the park, with it in the sky.
+    ///
+    /// Both boards are always laid out and cross-fade, for the reason the
+    /// row itself is: the bonus board's first layout would otherwise land
+    /// mid-run, just as the squirrels arrive.
     private var scoreboard: some View {
-        HStack(alignment: .top) {
-            // Sits above the SpriteView, so it takes the tap rather than the
-            // scene turning it into a jump.
-            CircleBackButton(action: returnToTitle)
+        ZStack(alignment: .top) {
+            ZStack {
+                WoodScoreboard(score: score, bonus: nil, bonusDropping: false,
+                               bonusPopping: false, best: shownBest)
+                    .opacity(inTheSky ? 0 : 1)
+                    .accessibilityHidden(inTheSky)
+                WoodScoreboard(score: score, bonus: bonus, bonusDropping: bonusDropping,
+                               bonusPopping: bonusPopping, best: shownBest)
+                    .opacity(inTheSky ? 1 : 0)
+                    .accessibilityHidden(!inTheSky)
+            }
+            .animation(.easeInOut(duration: 0.4), value: inTheSky)
 
-            Spacer()
-
-            VStack(alignment: .trailing, spacing: 4) {
-                Text("\(score)")
-                    .font(.system(size: 40, weight: .heavy, design: .rounded))
-                    .foregroundStyle(.black)
-                    .contentTransition(.numericText())
-                    .animation(.snappy, value: score)
-
-                bonusLine
-
-                if shownBest > 0 {
-                    Text("Best \(shownBest)")
-                        .font(.system(size: 15, weight: .bold, design: .rounded))
-                        // 0.7, up from 0.55. Sampled off the sky actually
-                        // behind this corner of the HUD, 0.55 gives 4.01:1 and
-                        // this gives 6.30:1 — the first is under the 4.5:1
-                        // readability bar and this is comfortably over it.
-                        //
-                        // Still clearly secondary to the score above it, which
-                        // runs at full strength and measures 11.5:1 on screen.
-                        .foregroundStyle(.black.opacity(0.7))
-                }
+            HStack {
+                // Sits above the SpriteView, so it takes the tap rather than the
+                // scene turning it into a jump.
+                WoodBackButton(action: returnToTitle)
+                Spacer()
             }
         }
         .padding(.horizontal, 20)
-        .padding(.top, 8)
+        // 4, not the 8 the old corner had: the board is as tall as the room
+        // above the top lane allows, and every point up is a point clear of it.
+        .padding(.top, 4)
     }
 
-    /// The bonus bones caught, under the score: a bone and the points, at
-    /// stake in the same ink as "Best", amber as they are banked into the
-    /// score, red as they are lost. Only there once he has caught one.
-    @ViewBuilder
-    private var bonusLine: some View {
-        if let points = bonusPoints {
-            HStack(spacing: 5) {
-                BoneGlyph()
-                    .frame(width: 22, height: 11)
-                Text("+\(points)")
-                    .contentTransition(.numericText())
-            }
-            .font(.system(size: 17, weight: .heavy, design: .rounded))
-            .foregroundStyle(bonusColour)
-            .scaleEffect(bonus == .banked(points) ? 1.15 : bonusLost ? 1.1 : 1, anchor: .trailing)
-            .offset(y: bonusDropping ? 16 : 0)
-            .rotationEffect(.degrees(bonusDropping ? 12 : 0), anchor: .trailing)
-            .opacity(bonusDropping ? 0 : 1)
-            .transition(.opacity)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(bonusDescription(points))
-        }
-    }
-
-    private var bonusPoints: Int? {
-        switch bonus {
-        case .none: nil
-        case .atStake(let points), .banked(let points), .lost(let points): points
-        }
-    }
-
-    private var bonusLost: Bool {
-        if case .lost = bonus { return true }
-        return false
-    }
-
-    private var bonusColour: Color {
-        switch bonus {
-        case .banked: GameStyle.amberDeep
-        case .lost: Color(red: 0.72, green: 0.13, blue: 0.10)
-        case .none, .atStake: .black.opacity(0.7)
-        }
-    }
-
-    private func bonusDescription(_ points: Int) -> String {
-        switch bonus {
-        case .banked: "Bonus of \(points) banked"
-        case .lost: "Bonus of \(points) lost"
-        case .none, .atStake: "Bonus of \(points) at stake"
-        }
-    }
-
-    /// The best under the score: the main game's, or during a chapter run that
-    /// chapter's own, so it is counted in the same points as the score above
+    /// The best on the scoreboard: the main game's, or during a chapter run that
+    /// chapter's own, so it is counted in the same points as the score beside
     /// it — chapter 2 counts from 0, where the main game is at 100.
     private var shownBest: Int {
         switch chapter {
