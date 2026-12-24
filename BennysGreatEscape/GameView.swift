@@ -351,38 +351,65 @@ struct GameView: View {
         withAnimation(.easeOut(duration: 0.3)) { phase = .title }
     }
 
-    /// The row across the top: Matt's wooden back button in the top left, and
-    /// his scoreboard in the middle, the same height and from the same top.
-    /// The board without the bonus in the park, with it in the sky.
+    /// The row across the top: Matt's wooden back button tucked into the top
+    /// left corner, and his scoreboard in the middle, the same height and from
+    /// the same top. The board without the bonus in the park, with it in the
+    /// sky.
     ///
     /// Both boards are always laid out and cross-fade, for the reason the
     /// row itself is: the bonus board's first layout would otherwise land
     /// mid-run, just as the squirrels arrive.
+    ///
+    /// The button sits further into the corner than the safe area allows: see
+    /// `backButtonShift`. The reader is only for that. It fills the safe area,
+    /// so its left edge in the window is the inset; its blank space takes no
+    /// touches, so swipes and taps still reach the scene.
     private var scoreboard: some View {
-        ZStack(alignment: .top) {
-            ZStack {
-                WoodScoreboard(score: score, bonus: nil, bonusDropping: false,
-                               bonusPopping: false, best: shownBest)
-                    .opacity(inTheSky ? 0 : 1)
-                    .accessibilityHidden(inTheSky)
-                WoodScoreboard(score: score, bonus: bonus, bonusDropping: bonusDropping,
-                               bonusPopping: bonusPopping, best: shownBest)
-                    .opacity(inTheSky ? 1 : 0)
-                    .accessibilityHidden(!inTheSky)
-            }
-            .animation(.easeInOut(duration: 0.4), value: inTheSky)
+        GeometryReader { row in
+            ZStack(alignment: .top) {
+                ZStack {
+                    WoodScoreboard(score: score, bonus: nil, bonusDropping: false,
+                                   bonusPopping: false, best: shownBest)
+                        .opacity(inTheSky ? 0 : 1)
+                        .accessibilityHidden(inTheSky)
+                    WoodScoreboard(score: score, bonus: bonus, bonusDropping: bonusDropping,
+                                   bonusPopping: bonusPopping, best: shownBest)
+                        .opacity(inTheSky ? 1 : 0)
+                        .accessibilityHidden(!inTheSky)
+                }
+                .animation(.easeInOut(duration: 0.4), value: inTheSky)
 
-            HStack {
-                // Sits above the SpriteView, so it takes the tap rather than the
-                // scene turning it into a jump.
-                WoodBackButton(action: returnToTitle)
-                Spacer()
+                HStack {
+                    // Sits above the SpriteView, so it takes the tap rather than the
+                    // scene turning it into a jump.
+                    WoodBackButton(action: returnToTitle)
+                        .offset(x: Self.backButtonShift(safeInset: row.frame(in: .global).minX))
+                    Spacer()
+                }
             }
+            // 4, not the 8 the old corner had: the board is as tall as the room
+            // above the top lane allows, and every point up is a point clear of it.
+            .padding(.top, 4)
         }
-        .padding(.horizontal, 20)
-        // 4, not the 8 the old corner had: the board is as tall as the room
-        // above the top lane allows, and every point up is a point clear of it.
-        .padding(.top, 4)
+    }
+
+    /// How far the back button moves from the safe area's left edge. In
+    /// landscape the safe area keeps that whole side clear of the Dynamic
+    /// Island (or the notch), but the island sits halfway down: up in the
+    /// corner the only thing in the way is the screen's rounded corner, whose
+    /// radius runs close to the inset on every iPhone with an island or a
+    /// notch. 26 points in from the inset's line leaves the button's own
+    /// rounded corner about 3 points inside the screen's, near the 4 above it:
+    /// on the iPhone 17 Pro Max 36 points from the edge, where the safe area
+    /// and the old padding made it 82. Any further and the corner clips it
+    /// (tried: at 12 it cut the button's top left away). With no inset, on an
+    /// iPhone SE's square corners, a plain 12 from the edge.
+    ///
+    /// The inset is read from the row's frame rather than a reader's
+    /// `safeAreaInsets`, which, on a reader stretched past the safe area,
+    /// came back 0.
+    private static func backButtonShift(safeInset inset: CGFloat) -> CGFloat {
+        max(12, inset - 26) - inset
     }
 
     /// The best on the scoreboard: the main game's, or during a chapter run that
