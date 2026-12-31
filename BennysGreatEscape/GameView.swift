@@ -33,9 +33,10 @@ struct GameView: View {
     /// banked one settles back, gold, for the rest of the run.
     @State private var bonusPopping = false
 
-    /// Up in the sky with the squadron, where the scoreboard carries the
-    /// bonus: from the start in chapter 2, and from the moment the squadron
-    /// starts in the main game. The park's board has no bonus.
+    /// Up in the sky with the squadron, where the scoreboard is open with the
+    /// bonus panel: from the start in chapter 2, and in the main game from the
+    /// moment the squadron starts, when it grows open. The park's board is
+    /// shut, with no bonus.
     @State private var inTheSky = false
 
     /// Built once and held. Creating the scene inside `body` — even indirectly,
@@ -186,11 +187,15 @@ struct GameView: View {
             }
             scene.onRetry = {
                 Music.shared.unduck()
-                // Back to the park, and its board, unless this is chapter 2,
-                // which is all sky.
-                if chapter != .sky { inTheSky = false }
+                // Back to the park, the board shutting as it opened, unless
+                // this is chapter 2, which is all sky.
+                if chapter != .sky {
+                    withAnimation(WoodScoreboard.opening) { inTheSky = false }
+                }
             }
-            scene.onSquadronStarted = { inTheSky = true }
+            scene.onSquadronStarted = {
+                withAnimation(WoodScoreboard.opening) { inTheSky = true }
+            }
             scene.onBonus = { change in
                 switch change {
                 case .none:
@@ -308,7 +313,11 @@ struct GameView: View {
         }
         Probe.mark(chapter.map { "chapter \($0.number) tapped" } ?? "Play tapped")
         self.chapter = chapter
-        inTheSky = chapter == .sky
+        // The board as the run begins, set while the row is still hidden and
+        // never animated: chapter 2 appears open rather than opening.
+        var unanimated = Transaction()
+        unanimated.disablesAnimations = true
+        withTransaction(unanimated) { inTheSky = chapter == .sky }
         scene.start(chapter: chapter)
         if chapter == .sky {
             beginPlaying()
@@ -347,18 +356,22 @@ struct GameView: View {
         Music.shared.stop()
         score = 0
         chapter = nil
-        inTheSky = false
+        // Shutting as it fades, rather than jumping to two panels first.
+        withAnimation(WoodScoreboard.opening) { inTheSky = false }
         withAnimation(.easeOut(duration: 0.3)) { phase = .title }
     }
 
     /// The row across the top: Matt's wooden back button tucked into the top
     /// left corner, and his scoreboard in the middle, the same height and from
-    /// the same top. The board without the bonus in the park, with it in the
-    /// sky.
+    /// the same top. The board is shut in the park and open in the sky: it
+    /// grows open as the squadron starts, the bonus panel appearing between
+    /// SCORE and BEST, and shuts on a retry back to the park (see
+    /// `WoodScoreboard`). Chapter 2 starts open: `start` changes it while the
+    /// row is still hidden.
     ///
-    /// Both boards are always laid out and cross-fade, for the reason the
-    /// row itself is: the bonus board's first layout would otherwise land
-    /// mid-run, just as the squirrels arrive.
+    /// The board is always laid out, its bonus counter too, for the reason
+    /// the row itself is: a first layout would otherwise land mid-run, just as
+    /// the squirrels arrive.
     ///
     /// The button sits further into the corner than the safe area allows: see
     /// `backButtonShift`. The reader is only for that. It fills the safe area,
@@ -367,17 +380,9 @@ struct GameView: View {
     private var scoreboard: some View {
         GeometryReader { row in
             ZStack(alignment: .top) {
-                ZStack {
-                    WoodScoreboard(score: score, bonus: nil, bonusDropping: false,
-                                   bonusPopping: false, best: shownBest)
-                        .opacity(inTheSky ? 0 : 1)
-                        .accessibilityHidden(inTheSky)
-                    WoodScoreboard(score: score, bonus: bonus, bonusDropping: bonusDropping,
-                                   bonusPopping: bonusPopping, best: shownBest)
-                        .opacity(inTheSky ? 1 : 0)
-                        .accessibilityHidden(!inTheSky)
-                }
-                .animation(.easeInOut(duration: 0.4), value: inTheSky)
+                WoodScoreboard(score: score, bonus: bonus, bonusDropping: bonusDropping,
+                               bonusPopping: bonusPopping, best: shownBest,
+                               open: inTheSky ? 1 : 0)
 
                 HStack {
                     // Sits above the SpriteView, so it takes the tap rather than the
